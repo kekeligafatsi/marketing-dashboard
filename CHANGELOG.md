@@ -6,7 +6,13 @@ This project has a single file (`index.html`) and a small git history: one commi
 
 ## [Unreleased]
 
+### Added
+- **Meta ad Campaigns page (admin only)**, moved from Dekells Manager (2026-12-22): Campaigns / Ad Leads / Follow-ups Due on the existing `ad_campaigns` and `ad_leads` tables, revenue and ROAS from campaign-tagged Manager orders, delete-to-Manager-Trash, and Convert to Order via a hand-off to the Manager (`?convertAdLead=<id>`). No data moved and no SQL needed.
+- **Admin sign-in with authenticator code.** A Manager admin keeps the owner's full view and, after the 6-digit TOTP check (`aal2`), sees the Campaigns page. Sign-in button renamed "Sign In" (was "Sales Rep Sign In").
+- `tests/`: browser tests against a fake Supabase client (`tests/run-browser-tests.js`).
+
 ### Changed
+- "+ New Prospect" is hidden on the Campaigns page so a pipeline lead isn't added by mistake.
 - App renamed to **Sales CRM** (browser tab title and sidebar heading, `5f40ae0`). Display name only: storage and Supabase keys are unchanged.
 
 Uncommitted changes currently in the working copy, not yet part of a git commit.

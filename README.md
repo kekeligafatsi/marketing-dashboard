@@ -18,6 +18,18 @@ A single-page sales and lead pipeline tracker built for the Dekells/GRiT sales a
 - **Optional live shared sync** — if a Supabase project is configured, all state syncs to a shared `dashboard_state` table so multiple people see the same live data; otherwise it falls back to per-browser `localStorage`.
 - **Optional sales rep login** — a rep can sign in (top-right "Sales Rep Sign In") with a Supabase Auth account to have new leads auto-attributed to them and to default the whole dashboard to their own leads only, with per-lead edit/delete restricted to their own entries. Owners keep the unchanged no-login view and get a "filter by rep" dropdown on the Pipeline page to see any rep's numbers individually. See "Sales rep login" below.
 
+## Meta ad Campaigns (admin only)
+
+Moved here from Dekells Manager on 2026-12-22. A **Dekells Manager admin** who signs in (same email and password as the Manager) keeps the owner's full view and, after entering the 6-digit code from their authenticator app, gets a **📣 Campaigns** page:
+
+- **Campaigns** — name, platform, dates, spend; per campaign: ad leads, converted, revenue, cost per lead and ROAS. Revenue is the money actually paid on Manager orders tagged with that campaign (quotes excluded).
+- **Ad Leads** — kept separate from the normal pipeline (never in targets, stats or rep views), filterable by campaign and status, with WhatsApp/email links.
+- **Follow-ups Due** — open ad leads with a next follow-up date.
+- **Convert to Order →** opens Dekells Manager (`managerUrl` in `MARKETING_DASHBOARD_CONFIG`) at `?convertAdLead=<id>`; the Manager builds the order and marks the lead converted. Press **Refresh** on the Campaigns page afterwards.
+- **Delete** copies the item to the Manager's `trash` table first; restore it from the Manager's Trash.
+
+Ad data lives only in the Supabase tables `ad_campaigns` and `ad_leads`, which are protected by admin-only row-level security. It is never stored in `dashboard_state` or `localStorage`. The authenticator check mirrors the Manager's own (enrol your authenticator in the Manager under Settings → Security first).
+
 ## Tech stack
 
 This is a single self-contained HTML file — vanilla JavaScript, inline CSS, no framework, and no build step. The only external dependency is the Supabase JS client, loaded from a CDN `<script>` tag, used purely as an optional real-time-ish persistence backend. See [TECHSTACK.md](TECHSTACK.md) for full details.
@@ -56,7 +68,12 @@ This project does not have an `API.md` (no backend routes are exposed — Supaba
 
 - **Primary store**: browser `localStorage` under the key `marketing-dashboard-state-v1`, holding the entire app state (targets, entries, activity feed, trash, and history) as JSON.
 - **Optional shared store**: if `window.MARKETING_DASHBOARD_CONFIG` has a Supabase URL and anon key, the same state JSON is also read from and written to a single row (`key = 'marketing-dashboard'`) in the `dashboard_state` table on load and after every change, so multiple people editing the page see a shared, converging state.
+- Meta ad campaign data is the exception: it is read and written only to the admin-only `ad_campaigns` / `ad_leads` tables (see "Meta ad Campaigns" above), plus a read of `orders` for revenue.
 - All data loaded from either source is passed through a sanitizer (`sanitizeState`/`sanitizeEntry`) before use, so malformed or unexpected JSON (from a corrupted local copy, or a write via the public anon key) can't crash the page.
+
+## Tests
+
+`tests/` holds browser tests that run the CRM (and Dekells Manager, which sits next to this repo) in Chrome against a fake Supabase client — never the live database. See [tests/README.md](tests/README.md).
 
 ## Contributing
 
