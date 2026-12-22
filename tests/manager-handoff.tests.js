@@ -57,6 +57,15 @@ module.exports = ({ test, assert, openApp, db, calls, MANAGER_PATH }) => {
     assert((await newOrders(page)).length === 1, 'reload created another order');
   });
 
+  test('mgr_handoff_lead_write_fails_no_order', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, MANAGER_PATH, Object.assign(seed(), { failNext: 'ad_leads' }), '?convertAdLead=L1');
+    await page.fill('#login-name', 'admin@x'); await page.fill('#pwd-input', 'pw'); await page.click('#login-btn');
+    await page.waitForTimeout(1500);
+    assert((await newOrders(page)).length === 0, 'order created although the lead could not be marked converted (a retry would duplicate it)');
+    const lead = (await db(page)).tables.ad_leads.find(l => l.id === 'L1');
+    assert(!lead.converted_order_id, 'lead changed despite the failed write');
+  });
+
   test('mgr_handoff_non_admin_ignored', async ({ ctx, base }) => {
     const page = await managerLogin(ctx, base, seed(), '?convertAdLead=L1', 'fin@x');
     assert((await newOrders(page)).length === 0, 'non-admin created an order');

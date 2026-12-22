@@ -139,6 +139,53 @@ module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
     assert(opened.length === 1 && opened[0] === 'https://manage.dekells.com/?convertAdLead=l1', 'wrong hand-off URL: ' + opened);
   });
 
+  test('crm_adlead_stale_edit_keeps_conversion', async ({ ctx, base }) => {
+    const page = await openCampaigns(ctx, base);
+    await page.click('#adTab-leads');
+    // The Manager converts l1 in another tab; this CRM page still holds the old copy.
+    await page.evaluate(() => { const r = window.__fakeDb.tables.ad_leads.find(x => x.id === 'l1'); r.converted_order_id = 'oX'; r.status = 'won'; });
+    await page.click('#adLeadList [data-id="l1"] [data-action="edit-lead"]');
+    await page.fill('#adLeadNotes', 'called back');
+    await page.click('#adLeadForm button[type=submit]');
+    await page.waitForTimeout(300);
+    const row = (await db(page)).tables.ad_leads.find(r => r.id === 'l1');
+    assert(row.converted_order_id === 'oX' && row.status === 'won', 'stale edit undid the conversion: ' + JSON.stringify([row.converted_order_id, row.status]));
+    assert(row.notes === 'called back', 'the edit itself was not saved');
+    assert(!(await page.$('#adLeadList [data-id="l1"] [data-action="convert-lead"]')), 'lead offers Convert again after the edit');
+  });
+
+  test('crm_ad_reloads_when_tab_regains_focus', async ({ ctx, base }) => {
+    const page = await openCampaigns(ctx, base);
+    await page.click('#adTab-leads');
+    await page.evaluate(() => { const r = window.__fakeDb.tables.ad_leads.find(x => x.id === 'l1'); r.converted_order_id = 'oX'; r.status = 'won'; });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(300);
+    assert(!(await page.$('#adLeadList [data-id="l1"] [data-action="convert-lead"]')), 'Campaigns page not refreshed when the tab came back into view');
+  });
+
+  test('crm_auth_refresh_keeps_open_form', async ({ ctx, base }) => {
+    const page = await openCampaigns(ctx, base);
+    await page.click('#adTab-leads');
+    await page.click('#addAdLeadBtn');
+    await page.fill('#adLeadCompany', 'Half typed');
+    const usersBefore = (await calls(page, 'users')).length;
+    await page.evaluate(() => { window.__fakeEmit('TOKEN_REFRESHED'); window.__fakeEmit('SIGNED_IN'); });
+    await page.waitForTimeout(300);
+    assert(await page.isVisible('#adLeadModal'), 'open ad lead form closed by a token refresh / focus event');
+    assert((await page.inputValue('#adLeadCompany')) === 'Half typed', 'typed input lost');
+    assert((await calls(page, 'users')).length === usersBefore, 're-checked the role on a same-user auth event');
+  });
+
+  test('crm_admin_dismissed_code_prompt_stays_closed', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, CRM_PATH, { tables: seedTables() });
+    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
+    await page.click('#closeMfaModalBtn');
+    await page.evaluate(() => { window.__fakeEmit('TOKEN_REFRESHED'); window.__fakeEmit('SIGNED_IN'); });
+    await page.waitForTimeout(300);
+    assert(!(await page.isVisible('#mfaModal')), 'dismissed code prompt reopened by itself');
+  });
+
   test('crm_adlead_xss_escaped', async ({ ctx, base }) => {
     const tables = seedTables();
     tables.ad_leads[0].company = '<img src=x onerror="window.__xss=1">';

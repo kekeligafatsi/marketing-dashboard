@@ -116,6 +116,8 @@
     },
   };
 
+  // Tests can fire auth events (e.g. TOKEN_REFRESHED, SIGNED_IN on tab focus) for the current session.
+  window.__fakeEmit = (ev) => emit(ev);
   const channel = () => { const c = { on: () => c, subscribe: () => c, unsubscribe: () => {} }; return c; };
   window.supabase = {
     createClient() {

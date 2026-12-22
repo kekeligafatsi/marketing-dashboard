@@ -729,6 +729,18 @@
       await loadAdminProfile();
     }
 
+    // supabase-js also fires SIGNED_IN on tab focus and TOKEN_REFRESHED hourly for the same
+    // user. Re-checking the role on those would reopen a dismissed code prompt, close open
+    // forms, and briefly demote an admin if the network blips — so only a different user,
+    // a sign-out, or a just-verified code triggers the check.
+    async function handleAuthEvent(event, session) {
+      const newId = session?.user?.id || null;
+      if (newId !== (currentUser?.id || null) || event === 'SIGNED_OUT' || event === 'MFA_CHALLENGE_VERIFIED') {
+        await refreshCurrentUser(session);
+      }
+      render();
+    }
+
     // Looks up the signed-in user's Manager role, then requires the authenticator code
     // before any ad data can load. Never throws: on any failure the user is treated as a rep.
     async function loadAdminProfile() {
@@ -827,7 +839,7 @@
           console.warn('Unable to restore sales-rep session.', err);
           currentUser = null;
         }
-        supabaseClient.auth.onAuthStateChange((event, session) => { refreshCurrentUser(session); render(); });
+        supabaseClient.auth.onAuthStateChange((event, session) => { handleAuthEvent(event, session); });
         try {
           const { data, error } = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
           if (error) throw error;
@@ -1685,6 +1697,16 @@
         status: VALID_STATUSES.includes(adVal('adLeadStatus')) ? adVal('adLeadStatus') : 'contacted', notes: adStr(adVal('adLeadNotes').trim()),
         lastContactDate: adDate(adVal('adLeadLastContact')), nextFollowUpDate: adDate(adVal('adLeadNextFollowUp')) });
       if (!l.company) { showToast('Enter the company or organisation name.'); return; }
+      // The Manager marks a lead converted in another tab. Read the stored row first so an edit
+      // made from an older copy can't wipe that conversion (which would allow a duplicate order).
+      if (existing) {
+        const { data: fresh, error: freshErr } = await supabaseClient.from('ad_leads').select('converted_order_id, status').eq('id', existing.id).eq('org_id', adminProfile.orgId).maybeSingle();
+        if (freshErr) { showToast(`Couldn't save — nothing was changed. ${freshErr.message || ''}`.trim()); return; }
+        if (fresh?.converted_order_id && !existing.convertedOrderId) {
+          l.convertedOrderId = adStr(fresh.converted_order_id, 100);
+          if (l.status === existing.status && VALID_STATUSES.includes(fresh.status)) l.status = fresh.status;
+        }
+      }
       if (!(await saveAdRow('ad_leads', adLeadRow(l), event.target))) return;
       if (existing) Object.assign(existing, l); else adLeads.push(l);
       closeAdModal('adLeadModal');
@@ -1750,6 +1772,10 @@
     ['adCampaignList', 'adLeadList', 'adFollowUpList'].forEach(id => document.getElementById(id).addEventListener('click', handleAdAction));
     document.querySelectorAll('.ad-tab').forEach(b => b.addEventListener('click', () => { adView = b.dataset.adview; renderCampaignsPage(); }));
     document.getElementById('adRefreshBtn').addEventListener('click', loadAdData);
+    // Coming back from the Manager tab after "Convert to Order": reload so the lead shows as converted.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && adminProfile && document.getElementById('page-campaigns').classList.contains('active')) loadAdData();
+    });
     document.getElementById('addCampaignBtn').addEventListener('click', () => openAdCampaignModal());
     document.getElementById('addAdLeadBtn').addEventListener('click', () => openAdLeadModal());
     document.getElementById('adLeadCampaignFilter').addEventListener('change', renderAdLeadList);
