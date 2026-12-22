@@ -93,7 +93,12 @@
     },
     async signOut() { db.session = null; db.aal = 'aal1'; persist(); setTimeout(() => emit('SIGNED_OUT'), 0); return { error: null }; },
     async refreshSession() { return { data: { session: clone(db.session) }, error: null }; },
-    onAuthStateChange(cb) { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
+    onAuthStateChange(cb) {
+      listeners.push(cb);
+      // Like supabase-js v2: every new subscriber gets INITIAL_SESSION with the stored session.
+      setTimeout(() => { try { cb('INITIAL_SESSION', clone(db.session)); } catch (e) { console.error(e); } }, 0);
+      return { data: { subscription: { unsubscribe() {} } } };
+    },
     mfa: {
       async getAuthenticatorAssuranceLevel() { return { data: { currentLevel: db.aal, nextLevel: db.factors.length ? 'aal2' : 'aal1' }, error: null }; },
       async listFactors() { return { data: { totp: clone(db.factors), all: clone(db.factors) }, error: null }; },
