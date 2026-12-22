@@ -32,6 +32,8 @@ async function openApp(ctx, base, appPath, seed, query = '') {
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', e => page.errors.push(e.message));
+  page.consoleErrors = [];
+  page.on('console', m => { if (m.type() === 'error') page.consoleErrors.push(m.text()); });
   page.on('dialog', d => d.accept());
   await page.route('**/*', route => {
     const url = route.request().url();

@@ -57,24 +57,26 @@
       return { data, error: null, count: Array.isArray(data) ? data.length : null };
     };
     const api = {
-      select(cols, opts) { if (q.op === 'select') q.op = 'select'; q.opts = opts || {}; return api; },
-      upsert(p) { q.op = 'upsert'; q.payload = p; return api; },
-      insert(p) { q.op = 'insert'; q.payload = p; return api; },
-      update(p) { q.op = 'update'; q.payload = p; return api; },
-      delete() { q.op = 'delete'; return api; },
-      eq(c, v) { q.filters.push(r => r[c] === v); return api; },
-      neq(c, v) { q.filters.push(r => r[c] !== v); return api; },
-      in(c, vs) { q.filters.push(r => vs.includes(r[c])); return api; },
-      is(c, v) { q.filters.push(r => (r[c] ?? null) === v); return api; },
-      not(c, op, v) { if (op === 'is') q.filters.push(r => (r[c] ?? null) !== v); return api; },
-      match(o) { Object.entries(o).forEach(([c, v]) => q.filters.push(r => r[c] === v)); return api; },
-      range(a, b) { q.range = [a, b]; return api; },
-      single() { q.single = 'one'; return api; },
-      maybeSingle() { q.single = 'maybe'; return api; },
+      select(cols, opts) { if (q.op === 'select') q.op = 'select'; q.opts = opts || {}; return proxy; },
+      // Methods return the proxy (not api) so unmodelled calls later in a chain still work.
+      upsert(p) { q.op = 'upsert'; q.payload = p; return proxy; },
+      insert(p) { q.op = 'insert'; q.payload = p; return proxy; },
+      update(p) { q.op = 'update'; q.payload = p; return proxy; },
+      delete() { q.op = 'delete'; return proxy; },
+      eq(c, v) { q.filters.push(r => r[c] === v); return proxy; },
+      neq(c, v) { q.filters.push(r => r[c] !== v); return proxy; },
+      in(c, vs) { q.filters.push(r => vs.includes(r[c])); return proxy; },
+      is(c, v) { q.filters.push(r => (r[c] ?? null) === v); return proxy; },
+      not(c, op, v) { if (op === 'is') q.filters.push(r => (r[c] ?? null) !== v); return proxy; },
+      match(o) { Object.entries(o).forEach(([c, v]) => q.filters.push(r => r[c] === v)); return proxy; },
+      range(a, b) { q.range = [a, b]; return proxy; },
+      single() { q.single = 'one'; return proxy; },
+      maybeSingle() { q.single = 'maybe'; return proxy; },
       then(res, rej) { return Promise.resolve().then(run).then(res, rej); },
     };
     // Anything not modelled (order, limit, gte, filter, or, …) is a no-op that keeps chaining.
-    return new Proxy(api, { get: (t, p) => (p in t ? t[p] : () => t) });
+    const proxy = new Proxy(api, { get: (t, p) => (p in t ? t[p] : () => proxy) });
+    return proxy;
   }
 
   const listeners = [];

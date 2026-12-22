@@ -25,6 +25,8 @@ module.exports = ({ test, assert, openApp, db, calls, MANAGER_PATH }) => {
   test('mgr_smoke_admin_login', async ({ ctx, base }) => {
     const page = await managerLogin(ctx, base, seed());
     assert(await page.isVisible('#app'), 'Manager app not shown after admin login');
+    const loadErrors = page.consoleErrors.filter(t => /Load error|REJECTED/.test(t));
+    assert(loadErrors.length === 0, 'Manager data load failed under the fake: ' + loadErrors.join(' | ').slice(0, 300));
     assert(page.errors.length === 0, 'page errors: ' + page.errors.join(' | '));
   });
 
