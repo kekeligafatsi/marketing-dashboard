@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping maintain the Marketing Dashboard. This is a single-file, no-build-step project, so the workflow is intentionally lightweight.
+Thanks for helping maintain the Sales CRM. This is a single-file, no-build-step project, so the workflow is intentionally lightweight.
 
 ## Local setup
 

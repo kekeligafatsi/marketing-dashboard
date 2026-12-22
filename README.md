@@ -1,4 +1,6 @@
-# Marketing Dashboard
+# Sales CRM
+
+*Formerly "Marketing Dashboard". The repo, folder, `localStorage` key and Supabase keys still use the old `marketing-dashboard` name on purpose, so existing saved data keeps loading.*
 
 A single-page sales and lead pipeline tracker built for the Dekells/GRiT sales and marketing team. By default it's a shared, no-login dashboard for logging prospects and clients, tracking deal status and follow-up dates, watching progress against a monthly revenue and lead target, and seeing a running activity feed of who changed what. It is designed to be opened directly as a file or hosted as a static page — anyone with the link can view and edit the shared pipeline instantly. Sales reps can optionally sign in (Supabase Auth) to default to seeing only their own leads; see "Sales rep login" below — this is for individual tracking convenience, not a security boundary.
 

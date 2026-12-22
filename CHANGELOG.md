@@ -6,6 +6,9 @@ This project has a single file (`index.html`) and a small git history: one commi
 
 ## [Unreleased]
 
+### Changed
+- App renamed to **Sales CRM** (browser tab title and sidebar heading, `5f40ae0`). Display name only: storage and Supabase keys are unchanged.
+
 Uncommitted changes currently in the working copy, not yet part of a git commit.
 
 ### Added
