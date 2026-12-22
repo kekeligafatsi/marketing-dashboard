@@ -25,6 +25,10 @@
     const run = () => {
       const rows = db.tables[table] || (db.tables[table] = []);
       db.calls.push({ table, op: q.op });
+      if (q.op === 'select' && db.failSelectNext === table) {
+        db.failSelectNext = null; persist();
+        return { data: null, error: { message: 'fake network error' } };
+      }
       if (q.op !== 'select' && db.failNext === table) {
         db.failNext = null; persist();
         return { data: null, error: { message: 'fake RLS reject' } };

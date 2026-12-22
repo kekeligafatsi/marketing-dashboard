@@ -11,6 +11,12 @@ This project has a single file (`index.html`) and a small git history: one commi
 - **Admin sign-in with authenticator code.** A Manager admin keeps the owner's full view and, after the 6-digit TOTP check (`aal2`), sees the Campaigns page. Sign-in button renamed "Sign In" (was "Sales Rep Sign In").
 - `tests/`: browser tests against a fake Supabase client (`tests/run-browser-tests.js`).
 
+### Fixed
+- A network error during the admin role check no longer drops an admin to the rep view until they sign in again — it retries (up to 3 times).
+- Follow-ups logged by a signed-in admin now show the admin as the author (previously the lead's rep name, with the admin's id).
+- A campaign delete that fails part-way now undoes the steps that worked (re-links its ad leads, removes the Trash copy), so "nothing was removed" is true.
+- "Convert to Order" says so when a pop-up blocker stops the Manager tab, instead of telling you to finish the order there.
+
 ### Changed
 - "+ New Prospect" is hidden on the Campaigns page so a pipeline lead isn't added by mistake.
 - App renamed to **Sales CRM** (browser tab title and sidebar heading, `5f40ae0`). Display name only: storage and Supabase keys are unchanged.
