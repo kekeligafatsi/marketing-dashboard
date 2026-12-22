@@ -67,6 +67,13 @@ user's row in `users`. If `role === 'admin'`, remember `org_id` and show a **ðŸ“
 sidebar item. Anyone else (no login, reps, non-admin Manager users) never sees the item, and RLS
 returns nothing even if they try. Signing out hides the page and clears ad data from memory.
 The Manager admin uses their existing Manager email/password â€” no new accounts.
+**Authenticator code (MFA).** The Manager requires admins to reach Supabase `aal2` with their
+TOTP authenticator (`runMfaGate()`), enforced in the app, not by RLS. The CRM must do the same
+before loading any ad data: if the admin session is `aal1`, ask for the 6-digit code
+(`mfa.challenge` / `mfa.verify` on their existing factor). Enrolment stays in the Manager; an
+admin with no factor is told to set one up there first. Otherwise the CRM would be a
+password-only back door into the admin account.
+
 A signed-in admin keeps the **owner's full CRM view** (all reps' leads, targets, rep filter):
 they are not treated as a rep, so their own sign-in doesn't narrow the pipeline to "my leads".
 
