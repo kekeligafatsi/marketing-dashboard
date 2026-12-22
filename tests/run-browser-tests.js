@@ -58,6 +58,7 @@ for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.tests.js')).s
   let pass = 0, fail = 0;
   for (const t of tests.filter(t => t.name.includes(filter))) {
     const ctx = await browser.newContext();
+    ctx.setDefaultTimeout(3000);
     try { await t.fn({ ctx, base }); pass++; console.log('PASS', t.name); }
     catch (e) { fail++; console.log('FAIL', t.name, '—', e.message.split('\n')[0]); }
     await ctx.close();
