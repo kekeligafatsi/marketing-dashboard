@@ -120,6 +120,13 @@
     .status-follow-up-due { background: var(--red-light); color: var(--red); }
     .status-won { background: var(--green-light); color: var(--green); }
     .status-lost { background: #eee; color: var(--grey); }
+    .ad-tabs { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    .ad-tab { background: var(--white); color: var(--navy); border: 1px solid var(--border); }
+    .ad-tab.active { background: var(--orange); color: var(--white); border-color: var(--orange); }
+    .ad-summary { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px; margin-bottom: 18px; }
+    .ad-summary .card span { display: block; color: var(--grey); font-size: 0.82rem; margin-bottom: 8px; }
+    .ad-summary .card strong { display: block; font-size: 1.3rem; color: var(--navy); }
+    @media (max-width: 900px) { .ad-summary { grid-template-columns: repeat(2, minmax(0,1fr)); } }
     .table-actions a, .table-actions button { font-size: 0.76rem; margin-right: 5px; margin-top: 4px; padding: 6px 9px; }
     .table-actions a { text-decoration: none; background: var(--white); border: 1px solid var(--border); color: var(--navy); display: inline-flex; align-items: center; border-radius: var(--radius); }
     .table-actions button.secondary { color: var(--navy); }
@@ -298,7 +305,58 @@
           </div>
         </div>
 
-        <div class="page" id="page-campaigns"></div>
+        <div class="page" id="page-campaigns">
+          <div class="ad-tabs" role="tablist">
+            <button id="adTab-campaigns" class="ad-tab active" type="button" data-adview="campaigns">Campaigns</button>
+            <button id="adTab-leads" class="ad-tab" type="button" data-adview="leads">Ad Leads</button>
+            <button id="adTab-followups" class="ad-tab" type="button" data-adview="followups">Follow-ups Due</button>
+            <button id="adRefreshBtn" class="secondary" type="button" style="margin-left:auto">↻ Refresh</button>
+          </div>
+          <div id="adLoadError" class="small" role="alert" style="display:none; margin-bottom:14px; padding:10px 14px; border-radius:8px; background:var(--red-light); border:1px solid var(--red); color:var(--red);"></div>
+
+          <div id="adView-campaigns" class="ad-view">
+            <section class="ad-summary" id="adSummary"></section>
+            <div class="card" style="overflow:auto;">
+              <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+                <div class="section-title" style="margin:0">Campaigns</div>
+                <button id="addCampaignBtn" type="button" style="margin-left:auto">+ Add Campaign</button>
+              </div>
+              <table>
+                <thead><tr><th>Campaign</th><th>Dates</th><th>Spend</th><th>Leads</th><th>Converted</th><th>Revenue</th><th>Cost / lead</th><th>ROAS</th><th>Actions</th></tr></thead>
+                <tbody id="adCampaignList"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="adView-leads" class="ad-view" style="display:none">
+            <div class="card" style="overflow:auto;">
+              <div class="toolbar" style="grid-template-columns: repeat(3, minmax(0,1fr)) auto;">
+                <select id="adLeadCampaignFilter" aria-label="Filter by campaign"></select>
+                <select id="adLeadStatusFilter" aria-label="Filter by status">
+                  <option value="all">All statuses</option>
+                  <option value="contacted">Contacted</option>
+                  <option value="quoted">Quoted</option>
+                  <option value="follow-up-due">Follow-up due</option>
+                  <option value="won">Won</option>
+                  <option value="lost">Lost</option>
+                </select>
+                <span></span>
+                <button id="addAdLeadBtn" type="button">+ Add Ad Lead</button>
+              </div>
+              <table>
+                <thead><tr><th>Lead</th><th>Campaign</th><th>Value</th><th>Status</th><th>Next follow-up</th><th>Actions</th></tr></thead>
+                <tbody id="adLeadList"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="adView-followups" class="ad-view" style="display:none">
+            <div class="card">
+              <div class="section-title">Ad Lead Follow-ups Due</div>
+              <div id="adFollowUpList" class="due-list"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <footer><img src="data:image/png;base64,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" alt="GRiT logo" style="height:16px;width:16px;object-fit:contain;vertical-align:middle;border-radius:50%;margin-right:6px;" />Built by GRiT</footer>
@@ -389,6 +447,56 @@
     </div>
   </div>
 
+  <div id="adCampaignModal" class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="adCampaignModalTitle">
+      <div class="modal-head">
+        <h3 id="adCampaignModalTitle">Campaign</h3>
+        <button id="closeAdCampaignModalBtn" class="secondary" type="button">Close</button>
+      </div>
+      <form id="adCampaignForm">
+        <div class="form-grid">
+          <input type="hidden" id="adCampaignId" />
+          <label class="full"><div class="small">Campaign name</div><input id="adCampaignName" required maxlength="200" /></label>
+          <label><div class="small">Platform</div><input id="adCampaignPlatform" value="Meta" maxlength="60" /></label>
+          <label><div class="small">Spend (GH₵)</div><input id="adCampaignSpend" type="number" min="0" step="0.01" /></label>
+          <label><div class="small">Start date</div><input id="adCampaignStart" type="date" /></label>
+          <label><div class="small">End date</div><input id="adCampaignEnd" type="date" /></label>
+          <label class="full"><div class="small">Notes</div><textarea id="adCampaignNotes" maxlength="2000"></textarea></label>
+        </div>
+        <div class="actions" style="justify-content:flex-end; display:flex; gap:10px;">
+          <button type="submit">Save Campaign</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="adLeadModal" class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="adLeadModalTitle">
+      <div class="modal-head">
+        <h3 id="adLeadModalTitle">Ad Lead</h3>
+        <button id="closeAdLeadModalBtn" class="secondary" type="button">Close</button>
+      </div>
+      <form id="adLeadForm">
+        <div class="form-grid">
+          <input type="hidden" id="adLeadId" />
+          <label class="full"><div class="small">Campaign</div><select id="adLeadCampaign"></select></label>
+          <label class="full"><div class="small">Company / Organization</div><input id="adLeadCompany" required maxlength="200" /></label>
+          <label><div class="small">Contact Person</div><input id="adLeadContact" maxlength="200" /></label>
+          <label><div class="small">Phone</div><input id="adLeadPhone" maxlength="40" /></label>
+          <label><div class="small">Email</div><input id="adLeadEmail" type="email" maxlength="200" /></label>
+          <label><div class="small">Deal Value (GH₵)</div><input id="adLeadValue" type="number" min="0" step="0.01" /></label>
+          <label><div class="small">Status</div><select id="adLeadStatus"><option value="contacted">Contacted</option><option value="quoted">Quoted</option><option value="follow-up-due">Follow-up due</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
+          <label><div class="small">Last Contact Date</div><input id="adLeadLastContact" type="date" /></label>
+          <label><div class="small">Next Follow-up Date</div><input id="adLeadNextFollowUp" type="date" /></label>
+          <label class="full"><div class="small">Notes</div><textarea id="adLeadNotes" maxlength="2000"></textarea></label>
+        </div>
+        <div class="actions" style="justify-content:flex-end; display:flex; gap:10px;">
+          <button type="submit">Save Ad Lead</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="mfaModal" class="modal-backdrop">
     <div class="modal" style="width:min(380px, 100%);" role="dialog" aria-modal="true" aria-labelledby="mfaModalTitle">
       <div class="modal-head">
@@ -433,7 +541,9 @@
   <script>
     window.MARKETING_DASHBOARD_CONFIG = {
       supabaseUrl: 'https://ppwcqsgxsvcmwpithdna.supabase.co',
-      supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwd2Nxc2d4c3ZjbXdwaXRoZG5hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMwOTI2NDIsImV4cCI6MjA5ODY2ODY0Mn0.hLCoHwDmZMXaRysR6Pd8vZ9-giUpK6tKCy6NWUmKi6E'
+      supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwd2Nxc2d4c3ZjbXdwaXRoZG5hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMwOTI2NDIsImV4cCI6MjA5ODY2ODY0Mn0.hLCoHwDmZMXaRysR6Pd8vZ9-giUpK6tKCy6NWUmKi6E',
+      // Where "Convert to Order" on the Campaigns page sends the admin (Dekells Manager).
+      managerUrl: 'https://manage.dekells.com/'
     };
 
     const STORAGE_KEY = 'marketing-dashboard-state-v1';
@@ -647,6 +757,7 @@
     }
     function setAdminProfile(profile) {
       adminProfile = profile;
+      if (!profile) clearAdData();
       if (!profile && document.getElementById('page-campaigns')?.classList.contains('active')) switchPage('dashboard');
     }
     async function firstVerifiedFactor() {
@@ -1311,6 +1422,344 @@
     function buildWhatsAppLink(item) { const text = encodeURIComponent(`Hi ${item.contactPerson},\n\nJust checking in on ${item.company}. Please review our latest follow-up and next steps.\n\nBest,\n${item.loggedBy || 'Team'}`); return `https://wa.me/${(item.phone || '').replace(/\D/g, '')}?text=${text}`; }
     function buildEmailLink(item) { const subject = encodeURIComponent(`Follow-up for ${item.company}`); const body = encodeURIComponent(`Hi ${item.contactPerson},\n\nI wanted to follow up on ${item.company}.\n\nBest regards,\n${item.loggedBy || 'Team'}`); return `mailto:${item.email || ''}?subject=${subject}&body=${body}`; }
 
+    // ── CAMPAIGNS (admin only: Meta ad campaigns, ad leads, follow-ups) ─────
+    // Moved here from Dekells Manager on 2026-12-22. Ad data lives ONLY in the Supabase
+    // tables ad_campaigns / ad_leads (admin-only RLS). It is never put in `state`,
+    // dashboard_state or localStorage, which anyone holding this page's public key can read.
+    // Column mapping matches the Manager's so both apps read and write the same rows, and
+    // deleted items go to the Manager's `trash` table in the shape its Trash page restores.
+    // Revenue per campaign = sum of orders.deposit on orders tagged with the campaign,
+    // quotes excluded (same rule the Manager used in adCampaignMetrics).
+    let adCampaigns = [];
+    let adLeads = [];
+    let adOrders = [];
+    let adView = 'campaigns';
+    let adLoadSeq = 0;
+    const MANAGER_URL = String(window.MARKETING_DASHBOARD_CONFIG?.managerUrl || 'https://manage.dekells.com/').trim();
+
+    const adStr = (v, max = 2000) => (typeof v === 'string' ? v : v == null ? '' : String(v)).slice(0, max);
+    const adNum = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0; };
+    const adDate = v => (typeof v === 'string' && DATE_RE.test(v.slice(0, 10)) ? v.slice(0, 10) : '');
+    function sanitizeAdCampaign(r) {
+      return { id: adStr(r?.id, 100), name: adStr(r?.name, 200) || 'Untitled campaign', platform: adStr(r?.platform, 60) || 'Meta',
+        startDate: adDate(r?.start_date), endDate: adDate(r?.end_date), spend: adNum(r?.spend), notes: adStr(r?.notes) };
+    }
+    function sanitizeAdLead(r) {
+      return { id: adStr(r?.id, 100), campaignId: r?.campaign_id ? adStr(r.campaign_id, 100) : null,
+        company: adStr(r?.company, 200), contactPerson: adStr(r?.contact_person, 200), phone: adStr(r?.phone, 40), email: adStr(r?.email, 200),
+        dealValue: adNum(r?.deal_value), status: VALID_STATUSES.includes(r?.status) ? r.status : 'contacted', notes: adStr(r?.notes),
+        lastContactDate: adDate(r?.last_contact_date), nextFollowUpDate: adDate(r?.next_follow_up_date),
+        convertedOrderId: r?.converted_order_id ? adStr(r.converted_order_id, 100) : null, createdAt: adStr(r?.created_at, 40) };
+    }
+    function adCampaignRow(c) {
+      return { id: c.id, org_id: adminProfile.orgId, name: c.name, platform: c.platform, start_date: c.startDate || null, end_date: c.endDate || null,
+        spend: c.spend, notes: c.notes, updated_at: new Date().toISOString() };
+    }
+    function adLeadRow(l) {
+      return { id: l.id, org_id: adminProfile.orgId, campaign_id: l.campaignId || null, company: l.company, contact_person: l.contactPerson,
+        phone: l.phone, email: l.email, deal_value: l.dealValue, status: l.status, notes: l.notes,
+        last_contact_date: l.lastContactDate || null, next_follow_up_date: l.nextFollowUpDate || null,
+        converted_order_id: l.convertedOrderId || null, updated_at: new Date().toISOString() };
+    }
+
+    function clearAdData() {
+      adLoadSeq++;
+      adCampaigns = []; adLeads = []; adOrders = [];
+      ['adCampaignModal', 'adLeadModal'].forEach(id => document.getElementById(id)?.classList.remove('open'));
+      renderCampaignsPage();
+    }
+
+    async function loadAdData() {
+      if (!adminProfile || !supabaseClient) return;
+      const seq = ++adLoadSeq;
+      const orgId = adminProfile.orgId;
+      const errEl = document.getElementById('adLoadError');
+      try {
+        const [c, l, o] = await Promise.all([
+          supabaseClient.from('ad_campaigns').select('*').eq('org_id', orgId),
+          supabaseClient.from('ad_leads').select('*').eq('org_id', orgId),
+          supabaseClient.from('orders').select('id, campaign_id, deposit, is_quote').eq('org_id', orgId).not('campaign_id', 'is', null),
+        ]);
+        const err = c.error || l.error || o.error;
+        if (err) throw err;
+        if (seq !== adLoadSeq || !adminProfile) return;
+        adCampaigns = (c.data || []).map(sanitizeAdCampaign).filter(x => x.id);
+        adLeads = (l.data || []).map(sanitizeAdLead).filter(x => x.id);
+        adOrders = (o.data || []).filter(r => r && r.campaign_id).map(r => ({ id: adStr(r.id, 100), campaignId: adStr(r.campaign_id, 100), deposit: Number(r.deposit) || 0, isQuote: r.is_quote === true }));
+        errEl.style.display = 'none';
+      } catch (err) {
+        if (seq !== adLoadSeq) return;
+        console.warn('Could not load ad campaigns.', err);
+        errEl.textContent = `Couldn't load campaigns (${err?.message || 'network error'}). Showing what was last loaded — press Refresh to try again.`;
+        errEl.style.display = 'block';
+      }
+      renderCampaignsPage();
+    }
+
+    function adCampaignMetrics(campaignId) {
+      const leads = adLeads.filter(l => l.campaignId === campaignId);
+      const revenue = adOrders.filter(o => o.campaignId === campaignId && !o.isQuote).reduce((s, o) => s + o.deposit, 0);
+      const spend = adCampaigns.find(c => c.id === campaignId)?.spend || 0;
+      return { leadsCount: leads.length, convertedCount: leads.filter(l => l.convertedOrderId).length, revenue, spend,
+        cpl: leads.length ? spend / leads.length : 0, roas: spend > 0 ? revenue / spend : 0 };
+    }
+    const adCampaignName = id => { const c = adCampaigns.find(x => x.id === id); return c ? c.name : (id ? 'Deleted campaign' : 'No campaign'); };
+    const formatRoas = (m) => (m.spend > 0 ? `${m.roas.toFixed(2)}×` : '—');
+
+    function renderCampaignsPage() {
+      const page = document.getElementById('page-campaigns');
+      if (!page) return;
+      page.querySelectorAll('.ad-tab').forEach(b => b.classList.toggle('active', b.dataset.adview === adView));
+      ['campaigns', 'leads', 'followups'].forEach(v => { document.getElementById(`adView-${v}`).style.display = v === adView ? '' : 'none'; });
+      renderAdSummary(); renderAdCampaignList(); renderAdLeadFilters(); renderAdLeadList(); renderAdFollowUps();
+    }
+
+    function renderAdSummary() {
+      const el = document.getElementById('adSummary');
+      if (!adminProfile) { el.innerHTML = ''; return; }
+      const spend = adCampaigns.reduce((s, c) => s + c.spend, 0);
+      const revenue = adOrders.filter(o => !o.isQuote && adCampaigns.some(c => c.id === o.campaignId)).reduce((s, o) => s + o.deposit, 0);
+      const tiles = [
+        ['Total spend', formatMoney(spend)],
+        ['Ad leads', String(adLeads.length)],
+        ['Converted', String(adLeads.filter(l => l.convertedOrderId).length)],
+        ['Revenue', formatMoney(revenue)],
+        ['ROAS', spend > 0 ? `${(revenue / spend).toFixed(2)}×` : '—'],
+      ];
+      el.innerHTML = tiles.map(([k, v]) => `<div class="card"><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('');
+    }
+
+    function renderAdCampaignList() {
+      const tbody = document.getElementById('adCampaignList');
+      if (!adCampaigns.length) {
+        tbody.innerHTML = adminProfile ? '<tr><td colspan="9" class="small" style="text-align:center; padding:24px 8px;">No campaigns yet — click "+ Add Campaign".</td></tr>' : '';
+        return;
+      }
+      const sorted = [...adCampaigns].sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+      tbody.innerHTML = sorted.map(c => {
+        const m = adCampaignMetrics(c.id);
+        const dates = c.startDate ? `${escapeHtml(formatDate(c.startDate))}${c.endDate ? ' – ' + escapeHtml(formatDate(c.endDate)) : ' – ongoing'}` : '—';
+        const notes = c.notes ? ` · ${escapeHtml(c.notes.length > 80 ? c.notes.slice(0, 80) + '…' : c.notes)}` : '';
+        return `<tr data-id="${escapeHtml(c.id)}"><td><strong>${escapeHtml(c.name)}</strong><br /><span class="small">${escapeHtml(c.platform)}${notes}</span></td>
+          <td class="small">${dates}</td><td>${formatMoney(c.spend)}</td><td>${m.leadsCount}</td><td>${m.convertedCount}</td><td>${formatMoney(m.revenue)}</td>
+          <td>${m.leadsCount ? formatMoney(m.cpl) : '—'}</td><td>${formatRoas(m)}</td>
+          <td class="table-actions"><button type="button" class="secondary" data-action="edit-campaign">Edit</button><button type="button" class="danger" data-action="delete-campaign">Delete</button></td></tr>`;
+      }).join('');
+    }
+
+    function renderAdLeadFilters() {
+      const sel = document.getElementById('adLeadCampaignFilter');
+      const current = sel.value || 'all';
+      sel.innerHTML = '<option value="all">All campaigns</option><option value="none">No campaign</option>' +
+        adCampaigns.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      sel.value = [...sel.options].some(o => o.value === current) ? current : 'all';
+    }
+
+    function renderAdLeadList() {
+      const tbody = document.getElementById('adLeadList');
+      if (!adminProfile) { tbody.innerHTML = ''; return; }
+      const campFilter = document.getElementById('adLeadCampaignFilter').value || 'all';
+      const statusFilter = document.getElementById('adLeadStatusFilter').value || 'all';
+      const items = adLeads.filter(l => (campFilter === 'all' || (campFilter === 'none' ? !adCampaigns.some(c => c.id === l.campaignId) : l.campaignId === campFilter))
+        && (statusFilter === 'all' || l.status === statusFilter))
+        .sort((a, b) => (a.nextFollowUpDate || '9999').localeCompare(b.nextFollowUpDate || '9999'));
+      if (!items.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="small" style="text-align:center; padding:24px 8px;">${adLeads.length ? 'No ad leads match your filters.' : 'No ad leads yet — click "+ Add Ad Lead".'}</td></tr>`;
+        return;
+      }
+      const sender = { loggedBy: adminProfile.name };
+      tbody.innerHTML = items.map(l => {
+        const contact = [l.contactPerson, l.phone, l.email].filter(Boolean).map(escapeHtml).join(' · ');
+        const linkItem = Object.assign({}, l, sender, { contactPerson: l.contactPerson || 'there' });
+        const actions = [
+          l.phone ? `<a class="button secondary" href="${escapeHtml(buildWhatsAppLink(linkItem))}" target="_blank" rel="noopener" title="WhatsApp">💬</a>` : '',
+          l.email ? `<a class="button secondary" href="${escapeHtml(buildEmailLink(linkItem))}" title="Email">✉</a>` : '',
+          `<button type="button" class="secondary" data-action="edit-lead">Edit</button>`,
+          l.convertedOrderId
+            ? `<button type="button" class="secondary" data-action="view-order" title="Open the order in Dekells Manager">Converted ✓ View order</button>`
+            : `<button type="button" data-action="convert-lead">Convert to Order →</button>`,
+          `<button type="button" class="danger" data-action="delete-lead">Delete</button>`,
+        ].join('');
+        return `<tr data-id="${escapeHtml(l.id)}"><td><strong>${escapeHtml(l.company || '—')}</strong><br /><span class="small">${contact || 'No contact details'}</span></td>
+          <td class="small">${escapeHtml(adCampaignName(l.campaignId))}</td><td>${formatMoney(l.dealValue)}</td>
+          <td><span class="status-badge ${statusClass(l.status)}">${escapeHtml(STATUS_LABELS[l.status] || l.status)}</span></td>
+          <td class="small">${l.nextFollowUpDate ? escapeHtml(formatDate(l.nextFollowUpDate)) : '—'}</td>
+          <td class="table-actions">${actions}</td></tr>`;
+      }).join('');
+    }
+
+    function renderAdFollowUps() {
+      const el = document.getElementById('adFollowUpList');
+      if (!adminProfile) { el.innerHTML = ''; return; }
+      const today = todayIso();
+      const due = adLeads.filter(l => l.nextFollowUpDate && !['won', 'lost'].includes(l.status))
+        .sort((a, b) => a.nextFollowUpDate.localeCompare(b.nextFollowUpDate));
+      if (!due.length) { el.innerHTML = '<div class="subtle">No follow-ups due — all caught up.</div>'; return; }
+      el.innerHTML = due.map(l => {
+        const days = Math.round((new Date(today) - new Date(l.nextFollowUpDate)) / 86400000);
+        const flag = days > 0 ? `<strong style="color:var(--red)">Overdue by ${days}d</strong>`
+          : days === 0 ? `<strong style="color:var(--yellow)">Due today</strong>` : `<span class="subtle">In ${-days}d</span>`;
+        return `<div class="due-item" data-id="${escapeHtml(l.id)}"><strong>${escapeHtml(l.company || '—')}</strong>
+          <div class="small">${escapeHtml(l.contactPerson || '')} · ${escapeHtml(adCampaignName(l.campaignId))} · ${formatMoney(l.dealValue)}</div>
+          <div class="small">${flag} · ${escapeHtml(formatDate(l.nextFollowUpDate))}</div>
+          <div class="table-actions"><button type="button" class="secondary" data-action="edit-lead">Edit</button></div></div>`;
+      }).join('');
+    }
+
+    const adVal = id => document.getElementById(id).value;
+    function openAdCampaignModal(id = null) {
+      const c = id ? adCampaigns.find(x => x.id === id) : null;
+      document.getElementById('adCampaignForm').reset();
+      document.getElementById('adCampaignModalTitle').textContent = c ? 'Edit Campaign' : 'New Campaign';
+      document.getElementById('adCampaignId').value = c ? c.id : '';
+      document.getElementById('adCampaignName').value = c ? c.name : '';
+      document.getElementById('adCampaignPlatform').value = c ? c.platform : 'Meta';
+      document.getElementById('adCampaignSpend').value = c ? c.spend : '';
+      document.getElementById('adCampaignStart').value = c ? c.startDate : '';
+      document.getElementById('adCampaignEnd').value = c ? c.endDate : '';
+      document.getElementById('adCampaignNotes').value = c ? c.notes : '';
+      document.getElementById('adCampaignModal').classList.add('open');
+      document.getElementById('adCampaignName').focus();
+    }
+    function openAdLeadModal(id = null) {
+      const l = id ? adLeads.find(x => x.id === id) : null;
+      document.getElementById('adLeadForm').reset();
+      document.getElementById('adLeadModalTitle').textContent = l ? 'Edit Ad Lead' : 'New Ad Lead';
+      const sel = document.getElementById('adLeadCampaign');
+      sel.innerHTML = '<option value="">No campaign</option>' + [...adCampaigns].sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''))
+        .map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      const filter = document.getElementById('adLeadCampaignFilter').value;
+      sel.value = l ? (l.campaignId || '') : (adCampaigns.some(c => c.id === filter) ? filter : '');
+      document.getElementById('adLeadId').value = l ? l.id : '';
+      document.getElementById('adLeadCompany').value = l ? l.company : '';
+      document.getElementById('adLeadContact').value = l ? l.contactPerson : '';
+      document.getElementById('adLeadPhone').value = l ? l.phone : '';
+      document.getElementById('adLeadEmail').value = l ? l.email : '';
+      document.getElementById('adLeadValue').value = l ? l.dealValue : '';
+      document.getElementById('adLeadStatus').value = l ? l.status : 'contacted';
+      document.getElementById('adLeadLastContact').value = l ? l.lastContactDate : '';
+      document.getElementById('adLeadNextFollowUp').value = l ? l.nextFollowUpDate : '';
+      document.getElementById('adLeadNotes').value = l ? l.notes : '';
+      document.getElementById('adLeadModal').classList.add('open');
+      document.getElementById('adLeadCompany').focus();
+    }
+    function closeAdModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    // Writes one row; memory and the list change only after Supabase accepts it.
+    async function saveAdRow(table, row, form) {
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true;
+      try {
+        const { error } = await supabaseClient.from(table).upsert(row);
+        if (error) throw error;
+        return true;
+      } catch (err) {
+        console.error(`Saving to ${table} failed.`, err);
+        showToast(`Couldn't save — nothing was changed. ${err?.message || ''}`.trim());
+        return false;
+      } finally { btn.disabled = false; }
+    }
+    async function saveAdCampaignFromForm(event) {
+      event.preventDefault();
+      if (!adminProfile) return;
+      const id = adVal('adCampaignId');
+      const existing = id ? adCampaigns.find(c => c.id === id) : null;
+      const c = { id: existing ? existing.id : crypto.randomUUID(), name: adStr(adVal('adCampaignName').trim(), 200), platform: adStr(adVal('adCampaignPlatform').trim(), 60) || 'Meta',
+        startDate: adDate(adVal('adCampaignStart')), endDate: adDate(adVal('adCampaignEnd')), spend: adNum(adVal('adCampaignSpend')), notes: adStr(adVal('adCampaignNotes').trim()) };
+      if (!c.name) { showToast('Give the campaign a name.'); return; }
+      if (c.startDate && c.endDate && c.endDate < c.startDate) { showToast('The end date is before the start date.'); return; }
+      if (!(await saveAdRow('ad_campaigns', adCampaignRow(c), event.target))) return;
+      if (existing) Object.assign(existing, c); else adCampaigns.push(c);
+      closeAdModal('adCampaignModal');
+      renderCampaignsPage();
+      showToast('Campaign saved.');
+    }
+    async function saveAdLeadFromForm(event) {
+      event.preventDefault();
+      if (!adminProfile) return;
+      const id = adVal('adLeadId');
+      const existing = id ? adLeads.find(l => l.id === id) : null;
+      const l = Object.assign({ id: crypto.randomUUID(), convertedOrderId: null, createdAt: new Date().toISOString() }, existing || {}, {
+        campaignId: adVal('adLeadCampaign') || null, company: adStr(adVal('adLeadCompany').trim(), 200), contactPerson: adStr(adVal('adLeadContact').trim(), 200),
+        phone: adStr(adVal('adLeadPhone').trim(), 40), email: adStr(adVal('adLeadEmail').trim(), 200), dealValue: adNum(adVal('adLeadValue')),
+        status: VALID_STATUSES.includes(adVal('adLeadStatus')) ? adVal('adLeadStatus') : 'contacted', notes: adStr(adVal('adLeadNotes').trim()),
+        lastContactDate: adDate(adVal('adLeadLastContact')), nextFollowUpDate: adDate(adVal('adLeadNextFollowUp')) });
+      if (!l.company) { showToast('Enter the company or organisation name.'); return; }
+      if (!(await saveAdRow('ad_leads', adLeadRow(l), event.target))) return;
+      if (existing) Object.assign(existing, l); else adLeads.push(l);
+      closeAdModal('adLeadModal');
+      renderCampaignsPage();
+      showToast('Ad lead saved.');
+    }
+
+    // Copies the item into the Manager's trash table first, so nothing is deleted unless
+    // it can be restored there. A campaign's leads are kept and unlinked (Manager behaviour).
+    async function deleteAdItem(type, id) {
+      if (!adminProfile) return;
+      const isCampaign = type === 'adcampaign';
+      const item = (isCampaign ? adCampaigns : adLeads).find(x => x.id === id);
+      if (!item) return;
+      const linked = isCampaign ? adLeads.filter(l => l.campaignId === id) : [];
+      const label = isCampaign ? item.name : (item.company || 'this lead');
+      const extra = linked.length ? ` ${linked.length} ad lead${linked.length === 1 ? '' : 's'} will be kept but unlinked.` : '';
+      if (!window.confirm(`Delete "${label}"?${extra} You can restore it from Trash in Dekells Manager.`)) return;
+      const orgId = adminProfile.orgId;
+      try {
+        const { error: trashErr } = await supabaseClient.from('trash').insert({ id: crypto.randomUUID(), org_id: orgId, type,
+          record: JSON.parse(JSON.stringify(item)), meta: null, deleted_at: new Date().toISOString() });
+        if (trashErr) throw trashErr;
+        if (linked.length) {
+          const { error: unlinkErr } = await supabaseClient.from('ad_leads').update({ campaign_id: null, updated_at: new Date().toISOString() }).eq('org_id', orgId).eq('campaign_id', id);
+          if (unlinkErr) throw unlinkErr;
+          linked.forEach(l => { l.campaignId = null; });
+        }
+        const { error } = await supabaseClient.from(isCampaign ? 'ad_campaigns' : 'ad_leads').delete().eq('id', id).eq('org_id', orgId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Delete failed.', err);
+        showToast(`Couldn't delete — nothing was removed. ${err?.message || ''}`.trim());
+        renderCampaignsPage();
+        return;
+      }
+      if (isCampaign) adCampaigns = adCampaigns.filter(c => c.id !== id); else adLeads = adLeads.filter(l => l.id !== id);
+      renderCampaignsPage();
+      showToast(`Deleted — restore it from Trash in Dekells Manager if needed.`);
+    }
+
+    // "Convert to Order" (and "View order") hand off to Dekells Manager, which builds the
+    // order with its own code — see its handleConvertAdLeadParam().
+    function convertAdLead(id) {
+      const url = new URL(MANAGER_URL);
+      url.searchParams.set('convertAdLead', id);
+      window.open(url.toString(), '_blank', 'noopener');
+      showToast('Finish the order in Dekells Manager, then press Refresh here.');
+    }
+
+    function handleAdAction(e) {
+      const btn = e.target.closest('[data-action]');
+      const row = btn && btn.closest('[data-id]');
+      if (!btn || !row) return;
+      const id = row.getAttribute('data-id');
+      const action = btn.getAttribute('data-action');
+      if (action === 'edit-campaign') openAdCampaignModal(id);
+      else if (action === 'delete-campaign') deleteAdItem('adcampaign', id);
+      else if (action === 'edit-lead') openAdLeadModal(id);
+      else if (action === 'delete-lead') deleteAdItem('adlead', id);
+      else if (action === 'convert-lead' || action === 'view-order') convertAdLead(id);
+    }
+    ['adCampaignList', 'adLeadList', 'adFollowUpList'].forEach(id => document.getElementById(id).addEventListener('click', handleAdAction));
+    document.querySelectorAll('.ad-tab').forEach(b => b.addEventListener('click', () => { adView = b.dataset.adview; renderCampaignsPage(); }));
+    document.getElementById('adRefreshBtn').addEventListener('click', loadAdData);
+    document.getElementById('addCampaignBtn').addEventListener('click', () => openAdCampaignModal());
+    document.getElementById('addAdLeadBtn').addEventListener('click', () => openAdLeadModal());
+    document.getElementById('adLeadCampaignFilter').addEventListener('change', renderAdLeadList);
+    document.getElementById('adLeadStatusFilter').addEventListener('change', renderAdLeadList);
+    document.getElementById('adCampaignForm').addEventListener('submit', saveAdCampaignFromForm);
+    document.getElementById('adLeadForm').addEventListener('submit', saveAdLeadFromForm);
+    document.getElementById('closeAdCampaignModalBtn').addEventListener('click', () => closeAdModal('adCampaignModal'));
+    document.getElementById('closeAdLeadModalBtn').addEventListener('click', () => closeAdModal('adLeadModal'));
+    ['adCampaignModal', 'adLeadModal'].forEach(id => document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Escape') closeAdModal(id); }));
+
     // ── SIDEBAR PAGE SWITCHING ──────────────────────────────────────────────
     const PAGE_META = {
       dashboard: { title: 'Dashboard', subtitle: 'Targets, follow-ups due, and a snapshot of the pipeline.' },
@@ -1324,6 +1773,9 @@
       document.querySelectorAll('.side-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.page === name));
       const meta = PAGE_META[name];
       if (meta) { document.getElementById('pageTitle').textContent = meta.title; document.getElementById('pageSubtitle').textContent = meta.subtitle; }
+      // "+ New Prospect" adds a normal pipeline lead, so it's hidden where it would be mistaken for an ad lead.
+      document.getElementById('newEntryBtn').style.display = name === 'campaigns' ? 'none' : '';
+      if (name === 'campaigns') { renderCampaignsPage(); loadAdData(); }
     }
     document.querySelectorAll('.side-btn').forEach(btn => btn.addEventListener('click', () => switchPage(btn.dataset.page)));
 
