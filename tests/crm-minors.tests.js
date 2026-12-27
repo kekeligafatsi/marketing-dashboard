@@ -16,7 +16,7 @@ const tables = () => ({
 module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
   async function adminIn(ctx, base, extra = {}) {
     const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: tables(), aalOnLogin: 'aal2' }, extra));
-    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
     return page;
   }

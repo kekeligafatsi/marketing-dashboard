@@ -24,7 +24,6 @@ const seedTables = () => ({
 module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
   async function openCampaigns(ctx, base, extra = {}) {
     const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: seedTables(), aalOnLogin: 'aal2' }, extra));
-    await page.click('#signInBtn');
     await page.fill('#loginEmail', 'admin@x');
     await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]');
@@ -178,7 +177,7 @@ module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
 
   test('crm_admin_dismissed_code_prompt_stays_closed', async ({ ctx, base }) => {
     const page = await openApp(ctx, base, CRM_PATH, { tables: seedTables() });
-    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
     await page.click('#closeMfaModalBtn');
     await page.evaluate(() => { window.__fakeEmit('TOKEN_REFRESHED'); window.__fakeEmit('SIGNED_IN'); });

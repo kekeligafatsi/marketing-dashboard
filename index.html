@@ -139,6 +139,7 @@
 
     .modal-backdrop { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: rgba(0,0,0,0.4); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
     .modal-backdrop.open { display: flex; }
+    #loginModal { background: var(--navy); z-index: 60; }
     /* Header and Save/Delete actions stay fixed in place; only the form fields
        between them scroll — otherwise the buttons end up at the bottom of a long
        scrolling form and are easy to miss or clip against the modal edge. */
@@ -540,9 +541,10 @@
   <div id="loginModal" class="modal-backdrop">
     <div class="modal" style="width:min(380px, 100%);" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
       <div class="modal-head">
-        <h3 id="loginModalTitle">Sign In</h3>
-        <button id="closeLoginModalBtn" class="secondary" type="button">Close</button>
+        <h3 id="loginModalTitle">Sales CRM</h3>
       </div>
+      <div id="gateMessage" class="small" role="status" style="margin:4px 0 12px;"></div>
+      <div id="gateActions" style="display:none; gap:10px;"><button id="gateRetryBtn" type="button">Try again</button><button id="gateSignOutBtn" class="secondary" type="button">Sign Out</button></div>
       <form id="loginForm">
         <div class="form-grid" style="grid-template-columns:1fr;">
           <label class="full"><div class="small">Email</div><input id="loginEmail" type="email" autocomplete="username" required /></label>
@@ -619,6 +621,11 @@ Your Fabric Printing Partner.`;
     let adminProfile = null;      // { orgId, name } | null — set only for an admin at aal2
     let adminCheckSeq = 0;        // drops stale results when auth events overlap
     function repUser() { return currentUser && !signedInIsAdmin ? currentUser : null; }
+    // With Supabase configured, nothing is shown or saved until a signed-in user's data has
+    // loaded. The real protection is the database rule (sql/lock-crm-behind-sign-in.sql).
+    let crmLocked = true;
+    let dataUserId = null;        // whose session the current state was loaded with
+    let accessSeq = 0;            // drops stale loads when sign-in events overlap
 
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -776,6 +783,7 @@ Your Fabric Printing Partner.`;
       const newId = session?.user?.id || null;
       if (newId !== (currentUser?.id || null) || event === 'SIGNED_OUT' || event === 'MFA_CHALLENGE_VERIFIED') {
         await refreshCurrentUser(session);
+        await updateAccess();
       }
       render();
     }
@@ -863,7 +871,7 @@ Your Fabric Printing Partner.`;
 
     async function signInSalesRep(email, password) {
       const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-      if (error) { showToast(error.message || 'Sign in failed. Check your email and password.'); return false; }
+      if (error) { document.getElementById('gateMessage').textContent = error.message || 'Sign in failed. Check your email and password.'; return false; }
       showToast('Signed in.');
       return true;
     }
@@ -872,51 +880,96 @@ Your Fabric Printing Partner.`;
       showToast('Signed out.');
     }
 
+    // Empties the page and shows the sign-in screen (or a message, if someone is signed in).
+    function lockCrm(message, { retry = false } = {}) {
+      crmLocked = true; dataUserId = null;
+      state = sanitizeState({}); lastKnownRemoteUpdatedAt = null; lastSyncOk = true;
+      ownerRepFilter = 'all';
+      document.querySelectorAll('.modal-backdrop.open').forEach(m => { if (m.id !== 'mfaModal') m.classList.remove('open'); });
+      document.querySelectorAll('.slide-over.open').forEach(p => p.classList.remove('open'));
+      const signedIn = !!currentUser;
+      document.getElementById('gateMessage').textContent = message;
+      document.getElementById('loginForm').style.display = signedIn || retry ? 'none' : '';
+      document.getElementById('gateActions').style.display = signedIn || retry ? 'flex' : 'none';
+      document.getElementById('gateRetryBtn').style.display = retry ? '' : 'none';
+      document.getElementById('gateSignOutBtn').style.display = signedIn ? '' : 'none';
+      document.getElementById('loginModal').classList.add('open');
+      render(); updateSyncBanner();
+      if (!signedIn && !retry) { document.getElementById('loginForm').reset(); document.getElementById('loginEmail').focus(); }
+    }
+    function unlockCrm() {
+      crmLocked = false;
+      document.getElementById('loginModal').classList.remove('open');
+    }
+
+    // Loads the shared data for whoever is signed in, or locks the page. The database returns
+    // no row (not an error) to an account that isn't approved.
+    async function updateAccess() {
+      if (!supabaseClient) return;
+      const userId = currentUser?.id || null;
+      if (userId && userId === dataUserId) return;
+      const seq = ++accessSeq;
+      if (!userId) {
+        localStorage.removeItem(STORAGE_KEY); // don't leave client details behind on a shared computer
+        lockCrm('Sign in to continue.');
+        return;
+      }
+      lockCrm('Opening…');
+      let data = null;
+      let failed = false;
+      try {
+        const res = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
+        if (res.error) throw res.error;
+        data = res.data;
+      } catch (err) { failed = true; console.warn('Could not load the CRM data.', err); }
+      if (seq !== accessSeq || currentUser?.id !== userId) return;
+      if (failed && !localStorage.getItem(STORAGE_KEY)) { lockCrm("Couldn't load the CRM. Check your connection.", { retry: true }); return; }
+      if (!failed && !data?.value) {
+        localStorage.removeItem(STORAGE_KEY);
+        lockCrm("This account doesn't have access to the CRM. Ask the owner to add you.");
+        return;
+      }
+      // Offline: carry on with this browser's copy; the next save re-checks the live version first.
+      state = failed ? loadState() : sanitizeState(data.value);
+      lastKnownRemoteUpdatedAt = failed ? null : (data.updated_at || null);
+      lastSyncOk = !failed;
+      dataUserId = userId;
+      unlockCrm();
+      // Only write back if the archive step changed something — an unconditional write on every
+      // load bumps updated_at and makes other tabs' real edits look like conflicts.
+      const archived = archiveMonthIfNeeded();
+      render(); updateSyncBanner();
+      if (archived && !failed) await persistToSupabase();
+    }
+
     async function initStorage() {
-      state = loadState();
       const configuredUrl = window.MARKETING_DASHBOARD_CONFIG?.supabaseUrl?.trim();
       const configuredKey = window.MARKETING_DASHBOARD_CONFIG?.supabaseAnonKey?.trim();
-      if (configuredUrl && configuredKey && window.supabase) {
-        supabaseConfigured = true;
-        // persistSession: true so a signed-in sales rep stays signed in across reloads.
-        // NOTE: this login identifies *who is using the app* for default filtering/attribution
-        // only — it is NOT a security boundary. The anon key below still has full read/write
-        // access to the whole shared dashboard_state row regardless of who (if anyone) is
-        // signed in, exactly as before this feature existed (no RLS is configured for this app).
-        supabaseClient = window.supabase.createClient(configuredUrl, configuredKey, { auth: { persistSession: true } });
-        try {
-          const { data: { session } } = await supabaseClient.auth.getSession();
-          await refreshCurrentUser(session);
-        } catch (err) {
-          console.warn('Unable to restore sales-rep session.', err);
-          currentUser = null;
-        }
-        supabaseClient.auth.onAuthStateChange((event, session) => { handleAuthEvent(event, session); });
-        try {
-          const { data, error } = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
-          if (error) throw error;
-          if (data?.value) { state = sanitizeState(data.value); lastKnownRemoteUpdatedAt = data.updated_at || null; }
-          lastSyncOk = true;
-        } catch (err) {
-          console.warn('Supabase sync unavailable. Falling back to local storage for this load.', err);
-          lastSyncOk = false;
-        }
+      if (!configuredUrl || !configuredKey) { // local-only copy, no accounts
+        state = loadState(); unlockCrm(); archiveMonthIfNeeded(); render();
+        return;
       }
-      // Only push a write back to Supabase here if the archive step actually changed
-      // something — writing back unconditionally on every load bumps updated_at with
-      // no real content change, which makes any other idle tab/device's mere page load
-      // look like a genuine concurrent edit to persistToSupabase()'s conflict check
-      // below, silently discarding someone else's real in-progress edit.
-      const archived = archiveMonthIfNeeded();
-      render();
-      updateSyncBanner();
-      if (supabaseConfigured && archived) await persistToSupabase();
+      supabaseConfigured = true;
+      if (!window.supabase) { lockCrm("Couldn't load the sign-in service. Check your connection.", { retry: true }); return; }
+      lockCrm('Checking your sign-in…');
+      supabaseClient = window.supabase.createClient(configuredUrl, configuredKey, { auth: { persistSession: true } });
+      try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        await refreshCurrentUser(session);
+      } catch (err) {
+        console.warn('Unable to restore the session.', err);
+        currentUser = null;
+      }
+      supabaseClient.auth.onAuthStateChange((event, session) => { handleAuthEvent(event, session); });
+      await updateAccess();
     }
 
     // Re-attempts sync on every call (no permanent disabling on a transient error), and does a
     // lightweight optimistic-concurrency check so a concurrent editor's write isn't silently clobbered.
     async function persistToSupabase() {
-      if (!supabaseConfigured || !supabaseClient) return;
+      if (!supabaseConfigured || !supabaseClient || crmLocked) return;
+      // Signing out empties `state`; a save already on its way must never write that emptiness.
+      const savingFor = dataUserId;
       try {
         // Always re-check the remote row before writing — even when lastKnownRemoteUpdatedAt
         // is null (this tab never successfully loaded remote state this session, e.g. the
@@ -925,9 +978,12 @@ Your Fabric Printing Partner.`;
         // wiping out every edit anyone else made in the meantime (the whole document is one row).
         const { data: current, error: checkError } = await supabaseClient.from('dashboard_state').select('updated_at').eq('key', 'marketing-dashboard').maybeSingle();
         if (checkError) throw checkError;
+        if (dataUserId !== savingFor) return;
+        if (!current) throw new Error('No access to the shared data (signed out?).');
         if (current && current.updated_at && current.updated_at !== lastKnownRemoteUpdatedAt) {
           const { data: latest, error: latestError } = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
           if (latestError) throw latestError;
+          if (dataUserId !== savingFor) return;
           if (latest?.value) {
             state = sanitizeState(latest.value);
             lastKnownRemoteUpdatedAt = latest.updated_at || null;
@@ -946,6 +1002,7 @@ Your Fabric Printing Partner.`;
         // instead of trusting our own guess, or the very next save falsely looks conflicted.
         const { data: written, error } = await supabaseClient.from('dashboard_state').upsert(payload, { onConflict: 'key' }).select('updated_at').single();
         if (error) throw error;
+        if (dataUserId !== savingFor) return;
         lastKnownRemoteUpdatedAt = written?.updated_at || nowIso;
         lastSyncOk = true;
       } catch (err) {
@@ -956,6 +1013,7 @@ Your Fabric Printing Partner.`;
     }
 
     async function saveState() {
+      if (crmLocked) return;
       archiveMonthIfNeeded();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       render();
@@ -1238,8 +1296,7 @@ Your Fabric Printing Partner.`;
         container.innerHTML = `<span>Signed in as <strong>${escapeHtml(currentUser.displayName)}</strong>${signedInIsAdmin ? ' (Admin)' : ''}</span><button id="signOutBtn" class="secondary" type="button">Sign Out</button>`;
         document.getElementById('signOutBtn').addEventListener('click', signOutSalesRep);
       } else {
-        container.innerHTML = `<button id="signInBtn" class="secondary" type="button">Sign In</button>`;
-        document.getElementById('signInBtn').addEventListener('click', openLoginModal);
+        container.innerHTML = '';
       }
     }
     function renderTable() {
@@ -1307,18 +1364,6 @@ Your Fabric Printing Partner.`;
     }
     function closeModal() {
       document.getElementById('entryModal').classList.remove('open');
-      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') lastFocusedBeforeModal.focus();
-      lastFocusedBeforeModal = null;
-    }
-    function openLoginModal() {
-      const form = document.getElementById('loginForm');
-      form.reset();
-      lastFocusedBeforeModal = document.activeElement;
-      document.getElementById('loginModal').classList.add('open');
-      document.getElementById('loginEmail').focus();
-    }
-    function closeLoginModal() {
-      document.getElementById('loginModal').classList.remove('open');
       if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') lastFocusedBeforeModal.focus();
       lastFocusedBeforeModal = null;
     }
@@ -2102,15 +2147,13 @@ Your Fabric Printing Partner.`;
     document.getElementById('closeModalBtn').addEventListener('click', closeModal);
     document.getElementById('entryForm').addEventListener('submit', addOrUpdateEntry);
     document.getElementById('deleteEntryBtn').addEventListener('click', () => { const id = document.getElementById('entryId').value; if (id) removeEntry(id); closeModal(); });
-    document.getElementById('closeLoginModalBtn').addEventListener('click', closeLoginModal);
-    document.getElementById('loginModal').addEventListener('click', e => { if (e.target.id === 'loginModal') closeLoginModal(); });
-    document.getElementById('loginModal').addEventListener('keydown', e => { if (e.key === 'Escape') closeLoginModal(); });
+    document.getElementById('gateSignOutBtn').addEventListener('click', signOutSalesRep);
+    document.getElementById('gateRetryBtn').addEventListener('click', () => { if (supabaseClient && currentUser) updateAccess(); else window.location.reload(); });
     document.getElementById('loginForm').addEventListener('submit', async e => {
       e.preventDefault();
       const email = document.getElementById('loginEmail').value.trim();
       const password = document.getElementById('loginPassword').value;
-      const ok = await signInSalesRep(email, password);
-      if (ok) closeLoginModal();
+      await signInSalesRep(email, password);
     });
     document.getElementById('closeMfaModalBtn').addEventListener('click', closeMfaModal);
     document.getElementById('mfaModal').addEventListener('keydown', e => { if (e.key === 'Escape') closeMfaModal(); });

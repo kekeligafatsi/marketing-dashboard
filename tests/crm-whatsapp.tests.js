@@ -11,11 +11,13 @@ const tables = () => ({
   ad_leads: [{ id: 'l1', org_id: 'org1', company: 'Ad Co', phone: '0201234567', status: 'contacted', next_follow_up_date: TODAY, created_at: NOW }],
   orders: [],
 });
+// Admin session already past the authenticator, so the page opens straight in the owner view.
+const SIGNED_IN = { session: { user: { id: 'u-admin', email: 'admin@x' } }, aal: 'aal2' };
 const LINK = 'a[href^="whatsapp://send/?phone=233244654321&text="]';
 
 module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   test('crm_whatsapp_number_formats', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: tables() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: tables() }, SIGNED_IN));
     const got = await page.evaluate(() => ['024 465 4321', '+233 24 465 4321', '00233244654321', '+233 (0)24 465 4321', '244654321',
       '0244654321 / 0201234567', '0244654321 0201234567', '+44 7700 900123', '12345', '', null].map(whatsAppNumber));
     const gh = '233244654321';
@@ -23,7 +25,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   });
 
   test('crm_whatsapp_pipeline_due_and_modal', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: tables() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: tables() }, SIGNED_IN));
     await page.waitForTimeout(400);
     assert(await page.locator('#dueList ' + LINK).count() === 1, 'due list link missing');
     assert(await page.locator('#dueList a[href^="whatsapp:"]').count() === 1, 'lead without a phone got a link');
@@ -43,8 +45,8 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     assert(!page.errors.length, page.errors.join());
   });
 
-  const bcSeed = () => {
-    const seed = tables();
+  const bcSeed = (withAds) => {
+    const seed = tables(); if (!withAds) seed.ad_leads = [];
     seed.dashboard_state[0].value.entries = [lead('e1', '0244654321'), lead('e2', '+233 24 465 4321'), lead('e3', '0201112222', { status: 'lost', contactPerson: 'Kojo' }), lead('e4', '')];
     return seed;
   };
@@ -53,7 +55,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   const saved = page => page.evaluate(() => window.__fakeDb.tables.dashboard_state.find(r => r.key === 'marketing-dashboard').value);
 
   test('crm_broadcast_next_ticks_and_undo', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: bcSeed() }, SIGNED_IN));
     await page.waitForTimeout(400); await trapLinks(page);
     await page.click('#broadcastBtn');
     assert(/0 of 2/.test(await page.textContent('#bcProgress')), 'duplicate number not merged: ' + await page.textContent('#bcProgress'));
@@ -70,7 +72,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   });
 
   test('crm_broadcast_tick_survives_other_editor', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: bcSeed() }, SIGNED_IN));
     await page.waitForTimeout(400); await trapLinks(page);
     await page.click('#broadcastBtn');
     await page.evaluate(() => { const r = window.__fakeDb.tables.dashboard_state.find(x => x.key === 'marketing-dashboard'); r.value = JSON.parse(JSON.stringify(r.value)); r.value.entries[0].notes = 'edited elsewhere'; r.updated_at = '2030-01-01T00:00:00Z'; });
@@ -80,7 +82,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   });
 
   test('crm_broadcast_message_edit', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: bcSeed() }, SIGNED_IN));
     await page.waitForTimeout(400); await trapLinks(page);
     await page.click('#broadcastBtn');
     await page.fill('#bcMessage', 'Hi {name} at {company} $& 100%');
@@ -93,8 +95,8 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   });
 
   test('crm_broadcast_admin_includes_ad_leads_privately', async ({ ctx, base }) => {
-    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed(), aalOnLogin: 'aal2' });
-    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed(true), aalOnLogin: 'aal2' });
+    await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
     await trapLinks(page); await page.click('#broadcastBtn'); await page.waitForTimeout(400);
     await page.click('#bcList a[data-number="233201234567"]'); await page.waitForTimeout(500);
@@ -106,7 +108,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   test('crm_email_link_escapes_address', async ({ ctx, base }) => {
     const seed = tables();
     seed.dashboard_state[0].value.entries = [lead('e1', '', { email: 'a@b.com"><img src=x onerror="window.__xss=1">' }), lead('e2', '', { email: 'ama@example.com' })];
-    const page = await openApp(ctx, base, CRM_PATH, { tables: seed });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: seed }, SIGNED_IN));
     await page.click('.side-btn[data-page="pipeline"]'); await page.waitForTimeout(400);
     assert(await page.locator('td.table-actions img').count() === 0 && !(await page.evaluate(() => window.__xss)), 'email address injected HTML');
     assert(await page.locator('a[href^="mailto:ama@example.com?subject="]').count() === 1, 'normal email link broken');
@@ -114,7 +116,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
 
   test('crm_whatsapp_ad_leads', async ({ ctx, base }) => {
     const page = await openApp(ctx, base, CRM_PATH, { tables: tables(), aalOnLogin: 'aal2' });
-    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
     await page.click('#campaignsNavBtn');
     for (const [tab, list] of [['leads', '#adLeadList'], ['followups', '#adFollowUpList']]) {
@@ -125,7 +127,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
 
   test('crm_whatsapp_phone_browser_uses_wa_me', async ({ ctx, base }) => {
     await ctx.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14) Mobile' }));
-    const page = await openApp(ctx, base, CRM_PATH, { tables: tables() });
+    const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: tables() }, SIGNED_IN));
     await page.waitForTimeout(400);
     assert(await page.locator('#dueList a[href^="https://wa.me/233244654321?text="]').count() === 1, 'phone link should stay on wa.me');
   });

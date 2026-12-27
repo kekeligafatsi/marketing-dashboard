@@ -2,7 +2,7 @@
 
 *Formerly "Marketing Dashboard". The repo, folder, `localStorage` key and Supabase keys still use the old `marketing-dashboard` name on purpose, so existing saved data keeps loading.*
 
-A single-page sales and lead pipeline tracker built for the Dekells/GRiT sales and marketing team. By default it's a shared, no-login dashboard for logging prospects and clients, tracking deal status and follow-up dates, watching progress against a monthly revenue and lead target, and seeing a running activity feed of who changed what. It is designed to be opened directly as a file or hosted as a static page — anyone with the link can view and edit the shared pipeline instantly. Sales reps can optionally sign in (Supabase Auth) to default to seeing only their own leads; see "Sales rep login" below — this is for individual tracking convenience, not a security boundary.
+A single-page sales and lead pipeline tracker built for the Dekells/GRiT sales and marketing team. It's a shared dashboard, open only to approved accounts, for logging prospects and clients, tracking deal status and follow-up dates, watching progress against a monthly revenue and lead target, and seeing a running activity feed of who changed what. It is designed to be opened directly as a file or hosted as a static page — anyone with the link can view and edit the shared pipeline instantly. Sales reps can optionally sign in (Supabase Auth) to default to seeing only their own leads; see "Sales rep login" below — this is for individual tracking convenience, not a security boundary.
 
 ## Key features
 
@@ -45,6 +45,10 @@ There is no build step and no package manager involved.
 
 There are no npm scripts, no tests, and no CI configuration in this project.
 
+## Who can open the CRM
+
+Everyone must sign in, including the owner (Manager admin account = owner view; anyone else sees their own leads). The database only answers accounts listed in the `crm_access` table: see `sql/check-crm-access.sql` (read only) and `sql/lock-crm-behind-sign-in.sql`. To add a new hire, create their login (below), then run `insert into crm_access (user_id) select id from auth.users where email = '...';` in the Supabase SQL Editor. Statements elsewhere in these docs about a no-login owner view or an open table describe versions before 2026-12-27.
+
 ## Sales rep login
 
 There's no signup/invite screen — a sales rep account is created manually by the business owner:
@@ -53,7 +57,7 @@ There's no signup/invite screen — a sales rep account is created manually by t
 2. Set the user's **metadata** to `{ "full_name": "Their Name", "role": "sales_manager" }` or `{ "full_name": "Their Name", "role": "sales_officer" }` — the `role` value must be exactly `sales_manager` or `sales_officer` (any other value, or leaving it out, means the app treats them as having no target). This is also what decides which of the two target cards their progress counts toward.
 3. Give the rep the email/password to sign in with via the "Sales Rep Sign In" button in the dashboard's top-right.
 
-This scales to any number of future hires — just repeat the steps above per person, no app changes needed. Note this is soft, client-side scoping for individual tracking, not real data isolation: the dashboard's Supabase table has no row-level security, so the public anon key can still read/write the whole shared pipeline regardless of who (if anyone) is signed in — exactly as it already could before rep login existed.
+This scales to any number of future hires — just repeat the steps above per person, no app changes needed. Per-rep filtering is client-side only: any approved account can technically read every lead.
 
 ### Role-based revenue and lead targets
 

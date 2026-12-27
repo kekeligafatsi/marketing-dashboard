@@ -7,6 +7,7 @@ This project has a single file (`index.html`) and a small git history: one commi
 ## [Unreleased]
 
 ### Added
+- **Sign-in required** (2026-12-27): the CRM shows, loads and saves nothing until an approved account signs in; the browser copy is cleared on sign-out. The database rule is in `sql/lock-crm-behind-sign-in.sql` (owner runs it after this version is live). Replaces the old no-login owner view: the owner signs in with their Manager admin account.
 - **WhatsApp Broadcast window** (2026-12-27): edit the message used on every WhatsApp button (now a festive / New Year greeting), and work through all contacts one chat at a time with shared tick-offs, one row per phone number.
 - **One-click WhatsApp Desktop** (2026-12-27): WhatsApp buttons open the desktop app directly instead of a `wa.me` browser page, and now also appear on due follow-ups, in the follow-up window (sets "How" to WhatsApp) and on due ad leads. Local numbers (`024…`) are converted to `233…`; before, those links did not reach the contact.
 - **Meta ad Campaigns page (admin only)**, moved from Dekells Manager (2026-12-22): Campaigns / Ad Leads / Follow-ups Due on the existing `ad_campaigns` and `ad_leads` tables, revenue and ROAS from campaign-tagged Manager orders, delete-to-Manager-Trash, and Convert to Order via a hand-off to the Manager (`?convertAdLead=<id>`). No data moved and no SQL needed.

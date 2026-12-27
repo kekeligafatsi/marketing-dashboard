@@ -17,7 +17,6 @@ const seed = (extra = {}) => Object.assign({ tables: { users: USERS, dashboard_s
 
 module.exports = ({ test, assert, openApp, calls, CRM_PATH }) => {
   const signIn = async (page, email) => {
-    await page.click('#signInBtn');
     await page.fill('#loginEmail', email);
     await page.fill('#loginPassword', 'pw');
     await page.click('#loginForm button[type=submit]');
@@ -94,6 +93,6 @@ module.exports = ({ test, assert, openApp, calls, CRM_PATH }) => {
     await page.click('#signOutBtn');
     await page.waitForTimeout(400);
     assert(!(await navVisible(page)), 'Campaigns nav still visible after sign-out');
-    assert(await page.isVisible('#page-dashboard'), 'not returned to Dashboard after sign-out');
+    assert(await page.isVisible('#loginForm'), 'sign-in screen not shown after sign-out');
   });
 };
