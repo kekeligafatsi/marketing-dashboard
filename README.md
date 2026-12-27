@@ -14,7 +14,7 @@ A single-page sales and lead pipeline tracker built for the Dekells/GRiT sales a
 - **Trash with undo** — deleting an entry moves it to a trash list (last 20) instead of destroying it, with a one-click restore.
 - **Activity feed** — a running, timestamped log (last 50 entries) of adds/edits/deletes/restores, attributed to whoever is logged in the entry's "Logged By" field.
 - **Month-over-month history** — on first load each month, the previous month's target vs. actual (revenue and leads) is automatically archived (last 6 months kept).
-- **One-click outreach links** — each pipeline row generates a pre-filled WhatsApp (`wa.me`) link and a `mailto:` link addressed to that contact.
+- **One-click outreach links** — WhatsApp buttons on pipeline rows, due follow-ups, the follow-up window and ad leads open the contact's chat with a pre-filled message: directly in WhatsApp Desktop on a computer (`whatsapp://`), via `wa.me` on a phone. Local Ghana numbers get `233` automatically; leads without a usable number show no button. Pipeline rows also have a `mailto:` link.
 - **Optional live shared sync** — if a Supabase project is configured, all state syncs to a shared `dashboard_state` table so multiple people see the same live data; otherwise it falls back to per-browser `localStorage`.
 - **Optional sales rep login** — a rep can sign in (top-right "Sales Rep Sign In") with a Supabase Auth account to have new leads auto-attributed to them and to default the whole dashboard to their own leads only, with per-lead edit/delete restricted to their own entries. Owners keep the unchanged no-login view and get a "filter by rep" dropdown on the Pipeline page to see any rep's numbers individually. See "Sales rep login" below.
 

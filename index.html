@@ -424,6 +424,7 @@
         <div>
           <h3 id="followUpModalTitle">Follow-ups</h3>
           <div id="followUpLeadInfo" class="small"></div>
+          <div class="table-actions"><a id="fuWhatsApp" title="Open WhatsApp chat">Open WhatsApp</a></div>
         </div>
         <button id="closeFollowUpModalBtn" class="secondary" type="button">Close</button>
       </div>
@@ -1087,7 +1088,7 @@
     function renderDueList() {
       const dueList = document.getElementById('dueList'); const dueItems = getDueItems();
       if (!dueItems.length) { dueList.innerHTML = '<div class="due-item">No follow-up or renewal items are due right now.</div>'; return; }
-      dueList.innerHTML = dueItems.map(item => { const flagClass = item.overdue ? 'flag-overdue' : item.dueToday ? 'flag-today' : 'flag-soon'; const flagLabel = item.overdue ? 'Overdue' : item.dueToday ? 'Due Today' : 'Due soon'; return `<div class="due-item ${flagClass}"><strong>${escapeHtml(item.company)}</strong><br /><span class="small">${escapeHtml(item.contactPerson)} · ${escapeHtml(item.status)} · ${escapeHtml(formatDate(item.nextFollowUpDate || item.lastContactDate))}</span><br /><span class="small">Contacted by ${escapeHtml(item.loggedBy || 'Unassigned')} · ${escapeHtml(formatDate(item.lastContactDate))}</span><br /><span class="small">${flagLabel} · ${formatMoney(item.dealValue)}</span><br /><button type="button" class="secondary" data-due-followup-id="${escapeHtml(item.id)}" style="margin-top:6px; font-size:0.76rem; padding:6px 9px;">Log follow-up</button></div>`; }).join('');
+      dueList.innerHTML = dueItems.map(item => { const flagClass = item.overdue ? 'flag-overdue' : item.dueToday ? 'flag-today' : 'flag-soon'; const flagLabel = item.overdue ? 'Overdue' : item.dueToday ? 'Due Today' : 'Due soon'; return `<div class="due-item ${flagClass}"><strong>${escapeHtml(item.company)}</strong><br /><span class="small">${escapeHtml(item.contactPerson)} · ${escapeHtml(item.status)} · ${escapeHtml(formatDate(item.nextFollowUpDate || item.lastContactDate))}</span><br /><span class="small">Contacted by ${escapeHtml(item.loggedBy || 'Unassigned')} · ${escapeHtml(formatDate(item.lastContactDate))}</span><br /><span class="small">${flagLabel} · ${formatMoney(item.dealValue)}</span><div class="table-actions">${whatsAppAnchor(item)}<button type="button" class="secondary" data-due-followup-id="${escapeHtml(item.id)}">Log follow-up</button></div></div>`; }).join('');
       dueList.querySelectorAll('[data-due-followup-id]').forEach(btn => btn.addEventListener('click', () => openFollowUpModal(btn.getAttribute('data-due-followup-id'))));
     }
     function renderTrash() {
@@ -1215,7 +1216,7 @@
         tbody.innerHTML = `<tr><td colspan="6" class="small" style="text-align:center; padding:24px 8px;">${message}</td></tr>`;
         return;
       }
-      tbody.innerHTML = items.map(item => { const canEdit = !repUser() || item.assignedToId === repUser().id; const fuCount = (item.followUps || []).length; const lastFu = (item.followUps || [])[0]; const lastFuLine = lastFu ? `<br /><span class="small">Last follow-up ${escapeHtml(formatDate(lastFu.date))} (${escapeHtml(FOLLOW_UP_METHODS[lastFu.method])}): ${escapeHtml(lastFu.outcome.length > 90 ? lastFu.outcome.slice(0, 90) + '…' : lastFu.outcome)}</span>` : ''; return `<tr><td><strong>${escapeHtml(item.company)}</strong><br /><span class="small">${escapeHtml(item.notes || 'No notes added')}</span>${lastFuLine}</td><td>${escapeHtml(item.contactPerson)}<br /><span class="small">${escapeHtml(item.phone || item.email || 'No phone or email')}</span></td><td>${formatMoney(item.dealValue)}</td><td><span class="status-badge ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${escapeHtml(formatDate(item.nextFollowUpDate))}</td><td class="table-actions"><button data-followup-id="${escapeHtml(item.id)}" class="secondary">Follow-ups${fuCount ? ` (${fuCount})` : ''}</button>${canEdit ? `<button data-edit-id="${escapeHtml(item.id)}" class="secondary">Edit</button><button data-delete-id="${escapeHtml(item.id)}" class="danger">Delete</button>` : ''}<a href="${buildWhatsAppLink(item)}" target="_blank">WhatsApp</a><a href="${buildEmailLink(item)}" target="_blank">Email</a></td></tr>`; }).join('');
+      tbody.innerHTML = items.map(item => { const canEdit = !repUser() || item.assignedToId === repUser().id; const fuCount = (item.followUps || []).length; const lastFu = (item.followUps || [])[0]; const lastFuLine = lastFu ? `<br /><span class="small">Last follow-up ${escapeHtml(formatDate(lastFu.date))} (${escapeHtml(FOLLOW_UP_METHODS[lastFu.method])}): ${escapeHtml(lastFu.outcome.length > 90 ? lastFu.outcome.slice(0, 90) + '…' : lastFu.outcome)}</span>` : ''; return `<tr><td><strong>${escapeHtml(item.company)}</strong><br /><span class="small">${escapeHtml(item.notes || 'No notes added')}</span>${lastFuLine}</td><td>${escapeHtml(item.contactPerson)}<br /><span class="small">${escapeHtml(item.phone || item.email || 'No phone or email')}</span></td><td>${formatMoney(item.dealValue)}</td><td><span class="status-badge ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${escapeHtml(formatDate(item.nextFollowUpDate))}</td><td class="table-actions"><button data-followup-id="${escapeHtml(item.id)}" class="secondary">Follow-ups${fuCount ? ` (${fuCount})` : ''}</button>${canEdit ? `<button data-edit-id="${escapeHtml(item.id)}" class="secondary">Edit</button><button data-delete-id="${escapeHtml(item.id)}" class="danger">Delete</button>` : ''}${whatsAppAnchor(item)}<a href="${buildEmailLink(item)}" target="_blank">Email</a></td></tr>`; }).join('');
       tbody.querySelectorAll('[data-followup-id]').forEach(btn => btn.addEventListener('click', () => openFollowUpModal(btn.getAttribute('data-followup-id'))));
       tbody.querySelectorAll('[data-edit-id]').forEach(btn => btn.addEventListener('click', () => openModal(btn.getAttribute('data-edit-id'))));
       tbody.querySelectorAll('[data-delete-id]').forEach(btn => btn.addEventListener('click', () => removeEntry(btn.getAttribute('data-delete-id'))));
@@ -1359,6 +1360,10 @@
       document.getElementById('fuDate').value = todayIso();
       document.getElementById('followUpModalTitle').textContent = `Follow-ups — ${entry.company}`;
       document.getElementById('followUpLeadInfo').textContent = `${entry.contactPerson}${entry.phone ? ' · ' + entry.phone : ''} · currently ${STATUS_LABELS[entry.status] || entry.status}`;
+      const waLink = document.getElementById('fuWhatsApp'); const waHref = buildWhatsAppLink(entry);
+      waLink.style.display = waHref ? '' : 'none';
+      if (waHref) waLink.href = waHref; else waLink.removeAttribute('href');
+      if (!IS_DESKTOP) { waLink.target = '_blank'; waLink.rel = 'noopener'; }
       document.getElementById('followUpForm').style.display = editable ? 'block' : 'none';
       renderFollowUpHistory(entry);
       lastFocusedBeforeModal = document.activeElement;
@@ -1423,6 +1428,7 @@
       saveState(); showToast('Follow-up removed.');
     }
     document.getElementById('followUpForm').addEventListener('submit', logFollowUp);
+    document.getElementById('fuWhatsApp').addEventListener('click', () => { document.getElementById('fuMethod').value = 'whatsapp'; });
     document.getElementById('closeFollowUpModalBtn').addEventListener('click', closeFollowUpModal);
     document.getElementById('followUpModal').addEventListener('click', e => { if (e.target.id === 'followUpModal') closeFollowUpModal(); });
     document.getElementById('followUpModal').addEventListener('keydown', e => { if (e.key === 'Escape') closeFollowUpModal(); });
@@ -1445,7 +1451,31 @@
       URL.revokeObjectURL(url);
       showToast('Backup downloaded.');
     }
-    function buildWhatsAppLink(item) { const text = encodeURIComponent(`Hi ${item.contactPerson},\n\nJust checking in on ${item.company}. Please review our latest follow-up and next steps.\n\nBest,\n${item.loggedBy || 'Team'}`); return `https://wa.me/${(item.phone || '').replace(/\D/g, '')}?text=${text}`; }
+    // Digits-only international number for WhatsApp, or '' if it can't be one. Local Ghana
+    // numbers (024…, or 24… without the 0) get 233. If a lead has several numbers, the first is used.
+    function whatsAppNumber(phone) {
+      const first = String(phone || '').split(/[\/,;|&\n]|\bor\b/i).find(part => /\d/.test(part)) || '';
+      let digits = first.replace(/\D/g, '');
+      if (digits.startsWith('00')) digits = digits.slice(2);
+      if (/^0\d{9}(0\d{9})*$/.test(digits)) digits = '233' + digits.slice(1, 10);
+      else if (/^2330\d{9}$/.test(digits)) digits = '233' + digits.slice(4);
+      else if (/^[2-5]\d{8}$/.test(digits)) digits = '233' + digits;
+      return /^[1-9]\d{9,14}$/.test(digits) ? digits : '';
+    }
+    // On a computer, whatsapp:// opens WhatsApp Desktop on the chat straight away; phones and
+    // tablets keep wa.me, which hands over to the mobile app.
+    const IS_DESKTOP = /Windows NT|Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+    function buildWhatsAppLink(item) {
+      const number = whatsAppNumber(item.phone);
+      if (!number) return '';
+      const text = encodeURIComponent(`Hi ${item.contactPerson},\n\nJust checking in on ${item.company}. Please review our latest follow-up and next steps.\n\nBest,\n${item.loggedBy || 'Team'}`);
+      return IS_DESKTOP ? `whatsapp://send?phone=${number}&text=${text}` : `https://wa.me/${number}?text=${text}`;
+    }
+    // No target="_blank" on desktop: the app opens over the CRM, and a new tab would be left blank.
+    function whatsAppAnchor(item, label = 'WhatsApp') {
+      const href = buildWhatsAppLink(item);
+      return href ? `<a href="${escapeHtml(href)}"${IS_DESKTOP ? '' : ' target="_blank" rel="noopener"'} title="Open WhatsApp chat">${label}</a>` : '';
+    }
     function buildEmailLink(item) { const subject = encodeURIComponent(`Follow-up for ${item.company}`); const body = encodeURIComponent(`Hi ${item.contactPerson},\n\nI wanted to follow up on ${item.company}.\n\nBest regards,\n${item.loggedBy || 'Team'}`); return `mailto:${item.email || ''}?subject=${subject}&body=${body}`; }
 
     // ── CAMPAIGNS (admin only: Meta ad campaigns, ad leads, follow-ups) ─────
@@ -1598,7 +1628,7 @@
         const contact = [l.contactPerson, l.phone, l.email].filter(Boolean).map(escapeHtml).join(' · ');
         const linkItem = Object.assign({}, l, sender, { contactPerson: l.contactPerson || 'there' });
         const actions = [
-          l.phone ? `<a class="button secondary" href="${escapeHtml(buildWhatsAppLink(linkItem))}" target="_blank" rel="noopener" title="WhatsApp">💬</a>` : '',
+          whatsAppAnchor(linkItem),
           l.email ? `<a class="button secondary" href="${escapeHtml(buildEmailLink(linkItem))}" title="Email">✉</a>` : '',
           `<button type="button" class="secondary" data-action="edit-lead">Edit</button>`,
           l.convertedOrderId
@@ -1628,7 +1658,7 @@
         return `<div class="due-item" data-id="${escapeHtml(l.id)}"><strong>${escapeHtml(l.company || '—')}</strong>
           <div class="small">${escapeHtml(l.contactPerson || '')} · ${escapeHtml(adCampaignName(l.campaignId))} · ${formatMoney(l.dealValue)}</div>
           <div class="small">${flag} · ${escapeHtml(formatDate(l.nextFollowUpDate))}</div>
-          <div class="table-actions"><button type="button" class="secondary" data-action="edit-lead">Edit</button></div></div>`;
+          <div class="table-actions">${whatsAppAnchor(Object.assign({}, l, { loggedBy: adminProfile.name, contactPerson: l.contactPerson || 'there' }))}<button type="button" class="secondary" data-action="edit-lead">Edit</button></div></div>`;
       }).join('');
     }
 
