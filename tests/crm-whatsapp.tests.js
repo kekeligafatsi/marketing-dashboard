@@ -11,7 +11,7 @@ const tables = () => ({
   ad_leads: [{ id: 'l1', org_id: 'org1', company: 'Ad Co', phone: '0201234567', status: 'contacted', next_follow_up_date: TODAY, created_at: NOW }],
   orders: [],
 });
-const LINK = 'a[href^="whatsapp://send?phone=233244654321&text="]';
+const LINK = 'a[href^="whatsapp://send/?phone=233244654321&text="]';
 
 module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   test('crm_whatsapp_number_formats', async ({ ctx, base }) => {
@@ -30,6 +30,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     await page.click('.side-btn[data-page="pipeline"]');
     const row = page.locator('td.table-actions ' + LINK);
     assert(await row.count() === 1, 'pipeline link missing');
+    assert((await row.getAttribute('href')).endsWith('&type=phone_number&app_absent=0'), 'not the link form WhatsApp itself uses');
     assert(await row.getAttribute('target') === null, 'a new tab would be left behind');
     await page.click('[data-followup-id="e1"]');
     assert(await page.isVisible('#fuWhatsApp' + LINK.slice(1)), 'modal link missing');
@@ -58,7 +59,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     await page.click('#campaignsNavBtn');
     for (const [tab, list] of [['leads', '#adLeadList'], ['followups', '#adFollowUpList']]) {
       await page.click('#adTab-' + tab);
-      assert(await page.locator(list + ' a[href^="whatsapp://send?phone=233201234567&"]').count() === 1, tab + ' link missing');
+      assert(await page.locator(list + ' a[href^="whatsapp://send/?phone=233201234567&"]').count() === 1, tab + ' link missing');
     }
   });
 

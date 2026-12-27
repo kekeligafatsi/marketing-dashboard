@@ -1462,6 +1462,8 @@
       else if (/^[2-5]\d{8}$/.test(digits)) digits = '233' + digits;
       return /^[1-9]\d{9,14}$/.test(digits) ? digits : '';
     }
+    // Exact link form that wa.me itself hands to the app; without the slash after "send" and the
+    // type parameter, WhatsApp Desktop was seen opening without going to the chat.
     // On a computer, whatsapp:// opens WhatsApp Desktop on the chat straight away; phones and
     // tablets keep wa.me, which hands over to the mobile app.
     const IS_DESKTOP = /Windows NT|Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
@@ -1469,7 +1471,7 @@
       const number = whatsAppNumber(item.phone);
       if (!number) return '';
       const text = encodeURIComponent(`Hi ${item.contactPerson},\n\nJust checking in on ${item.company}. Please review our latest follow-up and next steps.\n\nBest,\n${item.loggedBy || 'Team'}`);
-      return IS_DESKTOP ? `whatsapp://send?phone=${number}&text=${text}` : `https://wa.me/${number}?text=${text}`;
+      return IS_DESKTOP ? `whatsapp://send/?phone=${number}&text=${text}&type=phone_number&app_absent=0` : `https://wa.me/${number}?text=${text}`;
     }
     // No target="_blank" on desktop: the app opens over the CRM, and a new tab would be left blank.
     function whatsAppAnchor(item, label = 'WhatsApp') {
