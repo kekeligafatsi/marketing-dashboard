@@ -246,7 +246,7 @@
           <button id="teamBtn" class="icon-btn" type="button" title="Team & Roles" aria-haspopup="true" aria-expanded="false">
             👥<span id="teamDot" class="badge-dot" style="display:none"></span>
           </button>
-          <button id="exportBtn" class="icon-btn" type="button" title="Export Backup (download all data as JSON)">
+          <button id="exportBtn" class="icon-btn" type="button" title="Export Backup (download all data as JSON)" style="display:none">
             💾
           </button>
         </div>
@@ -1292,6 +1292,8 @@ Your Fabric Printing Partner.`;
       const container = document.getElementById('authControl');
       if (!supabaseConfigured) { container.innerHTML = ''; return; }
       document.getElementById('campaignsNavBtn').style.display = adminProfile ? '' : 'none';
+      // The full-data backup is admin-only, same rule as Campaigns (admin + authenticator code).
+      document.getElementById('exportBtn').style.display = adminProfile ? '' : 'none';
       if (currentUser) {
         container.innerHTML = `<span>Signed in as <strong>${escapeHtml(currentUser.displayName)}</strong>${signedInIsAdmin ? ' (Admin)' : ''}</span><button id="signOutBtn" class="secondary" type="button">Sign Out</button>`;
         document.getElementById('signOutBtn').addEventListener('click', signOutSalesRep);
@@ -1522,6 +1524,7 @@ Your Fabric Printing Partner.`;
     // file — a manual safety net independent of Supabase, since saves are whole-document
     // overwrites with no built-in version history.
     function exportBackup() {
+      if (!adminProfile) { showToast('Only an admin can download a backup.'); return; }
       const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
