@@ -16,6 +16,20 @@ module.exports = ({ test, assert, openApp, MANAGER_PATH }) => {
     await page.evaluate(() => { window.__fakeDb.aal = 'aal2'; window.__fakeDb.failNext = 'is_crm_admin'; window.__fakeDb.tables.dashboard_state = [{ key: 'marketing-dashboard', value: { entries: [{ id: 'stale', status: 'contacted' }] } }]; });
     assert(await get(page) === null, 'a network error fell back to the old, out-of-date copy');
   });
+  test('mgr_prospects_id_cannot_run_code', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, MANAGER_PATH, seed());
+    const got = await page.evaluate(() => {
+      const id = "x');window.__xss=1;('";
+      const box = document.createElement('div'); document.body.appendChild(box);
+      window.convertProspectToOrder = p => { window.__converted = p.id; };
+      _lastFetchedProspects = [{ id, company: 'Bad', status: 'contacted' }];
+      renderProspectsTable(box, _lastFetchedProspects);
+      box.querySelector('button').click();
+      return { ran: !!window.__xss, right: window.__converted === id };
+    });
+    assert(!got.ran, 'code hidden in a lead id ran');
+    assert(got.right, 'Convert to Order did not find the lead');
+  });
   test('mgr_prospects_before_switch', async ({ ctx, base }) => {
     const page = await openApp(ctx, base, MANAGER_PATH, seed());
     await page.evaluate(() => { ['crm_leads', 'crm_settings', 'crm_activity'].forEach(t => delete window.__fakeDb.tables[t]); });
