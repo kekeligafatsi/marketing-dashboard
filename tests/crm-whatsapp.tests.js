@@ -43,6 +43,66 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     assert(!page.errors.length, page.errors.join());
   });
 
+  const bcSeed = () => {
+    const seed = tables();
+    seed.dashboard_state[0].value.entries = [lead('e1', '0244654321'), lead('e2', '+233 24 465 4321'), lead('e3', '0201112222', { status: 'lost', contactPerson: 'Kojo' }), lead('e4', '')];
+    return seed;
+  };
+  // Records the link the browser would follow (read after handlers ran) instead of opening an app.
+  const trapLinks = page => page.evaluate(() => { window.__opened = []; window.addEventListener('click', e => { const a = e.target.closest('a[href^="whatsapp:"]'); if (a && !e.defaultPrevented) { window.__opened.push(a.href); e.preventDefault(); } }); });
+  const saved = page => page.evaluate(() => window.__fakeDb.tables.dashboard_state.find(r => r.key === 'marketing-dashboard').value);
+
+  test('crm_broadcast_next_ticks_and_undo', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    await page.waitForTimeout(400); await trapLinks(page);
+    await page.click('#broadcastBtn');
+    assert(/0 of 2/.test(await page.textContent('#bcProgress')), 'duplicate number not merged: ' + await page.textContent('#bcProgress'));
+    assert(/1 lead has no usable/.test(await page.textContent('#bcNote')), 'skipped lead not mentioned');
+    await page.click('#bcNext'); await page.click('#bcNext'); await page.waitForTimeout(500);
+    const opened = await page.evaluate(() => window.__opened);
+    assert(opened.length === 2 && opened[0].includes('phone=233244654321&') && opened[1].includes('phone=233201112222&'), JSON.stringify(opened));
+    assert(decodeURIComponent(opened[0]).includes('Happy New Year from all of us at *DEKELLS*'), 'greeting missing');
+    assert(Object.keys((await saved(page)).broadcastSent).sort().join() === 'e1,e2,e3', 'ticks not saved: ' + JSON.stringify((await saved(page)).broadcastSent));
+    assert(!(await page.isVisible('#bcNext')), 'next button still shown when all are done');
+    await page.click('[data-bc-undo="233201112222"]'); await page.waitForTimeout(400);
+    assert(/1 of 2/.test(await page.textContent('#bcProgress')) && !(await saved(page)).broadcastSent.e3, 'undo failed');
+    assert(!page.errors.length, page.errors.join());
+  });
+
+  test('crm_broadcast_tick_survives_other_editor', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    await page.waitForTimeout(400); await trapLinks(page);
+    await page.click('#broadcastBtn');
+    await page.evaluate(() => { const r = window.__fakeDb.tables.dashboard_state.find(x => x.key === 'marketing-dashboard'); r.value = JSON.parse(JSON.stringify(r.value)); r.value.entries[0].notes = 'edited elsewhere'; r.updated_at = '2030-01-01T00:00:00Z'; });
+    await page.click('#bcNext'); await page.waitForTimeout(600);
+    const v = await saved(page);
+    assert(v.broadcastSent.e1 && v.entries[0].notes === 'edited elsewhere', 'tick or other edit lost: ' + JSON.stringify([v.broadcastSent, v.entries[0].notes]));
+  });
+
+  test('crm_broadcast_message_edit', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed() });
+    await page.waitForTimeout(400); await trapLinks(page);
+    await page.click('#broadcastBtn');
+    await page.fill('#bcMessage', 'Hi {name} at {company} $& 100%');
+    await page.click('#bcNext');
+    assert((await page.evaluate(() => window.__opened)).length === 0, 'old wording sent while an edit was unsaved');
+    await page.click('#bcSaveMessage'); await page.waitForTimeout(500);
+    assert((await saved(page)).whatsappMessage === 'Hi {name} at {company} $& 100%', 'message not saved');
+    const href = await page.locator('td.table-actions a[href^="whatsapp:"]').first().getAttribute('href');
+    assert(new URL(href).searchParams.get('text') === 'Hi Ama at Co e1 $& 100%', 'row button wording: ' + href);
+  });
+
+  test('crm_broadcast_admin_includes_ad_leads_privately', async ({ ctx, base }) => {
+    const page = await openApp(ctx, base, CRM_PATH, { tables: bcSeed(), aalOnLogin: 'aal2' });
+    await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
+    await page.click('#loginForm button[type=submit]'); await page.waitForTimeout(500);
+    await trapLinks(page); await page.click('#broadcastBtn'); await page.waitForTimeout(400);
+    await page.click('#bcList a[data-number="233201234567"]'); await page.waitForTimeout(500);
+    const v = await saved(page);
+    assert(v.broadcastSent['ad:l1'], 'ad lead not ticked');
+    assert(!/Ad Co|0201234567|233201234567/.test(JSON.stringify(v)), 'ad lead details leaked into the shared document');
+  });
+
   test('crm_email_link_escapes_address', async ({ ctx, base }) => {
     const seed = tables();
     seed.dashboard_state[0].value.entries = [lead('e1', '', { email: 'a@b.com"><img src=x onerror="window.__xss=1">' }), lead('e2', '', { email: 'ama@example.com' })];
