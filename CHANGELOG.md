@@ -13,6 +13,7 @@ This project has a single file (`index.html`) and a small git history: one commi
 - `tests/`: browser tests against a fake Supabase client (`tests/run-browser-tests.js`).
 
 ### Fixed
+- The pipeline Email link now escapes the lead's email address, closing a stored HTML-injection gap.
 - A network error during the admin role check no longer drops an admin to the rep view until they sign in again — it retries (up to 3 times).
 - Follow-ups logged by a signed-in admin now show the admin as the author (previously the lead's rep name, with the admin's id).
 - A campaign delete that fails part-way now undoes the steps that worked (re-links its ad leads, removes the Trash copy), so "nothing was removed" is true.

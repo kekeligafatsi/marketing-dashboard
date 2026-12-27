@@ -42,6 +42,15 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     assert(!page.errors.length, page.errors.join());
   });
 
+  test('crm_email_link_escapes_address', async ({ ctx, base }) => {
+    const seed = tables();
+    seed.dashboard_state[0].value.entries = [lead('e1', '', { email: 'a@b.com"><img src=x onerror="window.__xss=1">' }), lead('e2', '', { email: 'ama@example.com' })];
+    const page = await openApp(ctx, base, CRM_PATH, { tables: seed });
+    await page.click('.side-btn[data-page="pipeline"]'); await page.waitForTimeout(400);
+    assert(await page.locator('td.table-actions img').count() === 0 && !(await page.evaluate(() => window.__xss)), 'email address injected HTML');
+    assert(await page.locator('a[href^="mailto:ama@example.com?subject="]').count() === 1, 'normal email link broken');
+  });
+
   test('crm_whatsapp_ad_leads', async ({ ctx, base }) => {
     const page = await openApp(ctx, base, CRM_PATH, { tables: tables(), aalOnLogin: 'aal2' });
     await page.click('#signInBtn'); await page.fill('#loginEmail', 'admin@x'); await page.fill('#loginPassword', 'pw');
