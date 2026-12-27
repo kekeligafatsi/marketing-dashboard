@@ -140,6 +140,7 @@
     .modal-backdrop { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: rgba(0,0,0,0.4); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
     .modal-backdrop.open { display: flex; }
     #loginModal { background: var(--navy); z-index: 60; }
+    #mfaModal { z-index: 70; } /* the code prompt sits on top of the locked screen */
     /* Header and Save/Delete actions stay fixed in place; only the form fields
        between them scroll — otherwise the buttons end up at the bottom of a long
        scrolling form and are easy to miss or clip against the modal edge. */
@@ -387,6 +388,13 @@
     <div class="slide-over-body">
       <div class="subtle" style="margin-bottom:12px;">Assign each signed-in rep a role so their leads count toward the right monthly target. A rep appears here once they've signed in and logged at least one lead.</div>
       <div id="teamList" class="due-list"></div>
+      <div id="moveLeads" style="margin-top:18px;">
+        <div class="section-title">Move leads</div>
+        <div class="subtle" style="margin-bottom:8px;">Hands over every lead, including Trash. Use it when someone leaves.</div>
+        <label><div class="small">From</div><select id="moveFrom" style="width:100%;"></select></label>
+        <label><div class="small" style="margin-top:8px;">To</div><select id="moveTo" style="width:100%;"></select></label>
+        <button id="moveLeadsBtn" type="button" style="margin-top:10px;">Move all leads</button>
+      </div>
     </div>
   </div>
 
@@ -400,7 +408,6 @@
       <form id="entryForm">
         <div class="form-grid">
           <input type="hidden" id="entryId" />
-          <input type="hidden" id="assignedToId" />
           <label class="full"><div class="small">Company / Organization</div><input id="company" required /></label>
           <label><div class="small">Contact Person</div><input id="contactPerson" required /></label>
           <label><div class="small">Phone</div><input id="phone" /></label>
@@ -409,6 +416,7 @@
           <label><div class="small">Status</div><select id="status"><option value="contacted">Contacted</option><option value="quoted">Quoted</option><option value="follow-up-due">Follow-up due</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
           <label><div class="small">Last Contact Date</div><input id="lastContactDate" type="date" /></label>
           <label><div class="small">Next Follow-up Date</div><input id="nextFollowUpDate" type="date" /></label>
+          <label id="assignedToRow"><div class="small">Assigned to</div><select id="assignedToId"></select></label>
           <label><div class="small">Logged By (optional)</div><input id="loggedBy" /></label>
           <label class="full"><div class="small">Notes</div><textarea id="notes"></textarea></label>
         </div>
@@ -544,7 +552,7 @@
         <h3 id="loginModalTitle">Sales CRM</h3>
       </div>
       <div id="gateMessage" class="small" role="status" style="margin:4px 0 12px;"></div>
-      <div id="gateActions" style="display:none; gap:10px;"><button id="gateRetryBtn" type="button">Try again</button><button id="gateSignOutBtn" class="secondary" type="button">Sign Out</button></div>
+      <div id="gateActions" style="display:none; gap:10px;"><button id="gateCodeBtn" type="button">Enter code</button><button id="gateRetryBtn" type="button">Try again</button><button id="gateSignOutBtn" class="secondary" type="button">Sign Out</button></div>
       <form id="loginForm">
         <div class="form-grid" style="grid-template-columns:1fr;">
           <label class="full"><div class="small">Email</div><input id="loginEmail" type="email" autocomplete="username" required /></label>
@@ -608,7 +616,6 @@ Your Fabric Printing Partner.`;
     let supabaseClient = null;
     let supabaseConfigured = false;
     let lastSyncOk = true;
-    let lastKnownRemoteUpdatedAt = null;
     // Identifies which sales rep (if any) is using the app right now, for default
     // filtering/attribution only — see the tradeoff note at supabase.auth sign-in below.
     let currentUser = null;       // { id, email, displayName } | null
@@ -622,9 +629,12 @@ Your Fabric Printing Partner.`;
     let adminCheckSeq = 0;        // drops stale results when auth events overlap
     function repUser() { return currentUser && !signedInIsAdmin ? currentUser : null; }
     // With Supabase configured, nothing is shown or saved until a signed-in user's data has
-    // loaded. The real protection is the database rule (sql/lock-crm-behind-sign-in.sql).
+    // loaded. The real protection is the database rules (sql/separate-rep-leads.sql): a rep's
+    // session is only ever sent their own leads.
     let crmLocked = true;
-    let dataUserId = null;        // whose session the current state was loaded with
+    let dataKey = null;           // whose session, and which view, the current state was loaded with
+    let roleUnknown = false;      // the admin check hasn't been answered yet (network error)
+    let crmMembers = [];          // admin only: everyone on the access list
     let accessSeq = 0;            // drops stale loads when sign-in events overlap
 
     function escapeHtml(value) {
@@ -759,7 +769,7 @@ Your Fabric Printing Partner.`;
       if (!banner) return;
       if (!supabaseConfigured) { banner.style.display = 'none'; return; }
       if (lastSyncOk) { banner.style.display = 'none'; }
-      else { banner.style.display = 'block'; banner.textContent = 'Sync issue — your changes are saved locally and will retry automatically on the next edit.'; }
+      else { banner.style.display = 'block'; banner.textContent = 'Sync issue — your latest changes are not saved yet and will retry automatically. Keep this page open.'; }
     }
 
     async function refreshCurrentUser(session) {
@@ -803,7 +813,8 @@ Your Fabric Printing Partner.`;
       if (seq !== adminCheckSeq) return;
       // A network error is not "not an admin": keep the current view and try again shortly,
       // instead of leaving an admin on the rep view until they sign in again.
-      if (lookupFailed) { scheduleAdminRecheck(); return; }
+      if (lookupFailed) { roleUnknown = !dataKey; scheduleAdminRecheck(); return; }
+      roleUnknown = false;
       adminRecheckCount = 0;
       signedInIsAdmin = profile?.role === 'admin' && !!profile.org_id;
       if (!signedInIsAdmin) { setAdminProfile(null); closeMfaModal(); render(); return; }
@@ -825,7 +836,7 @@ Your Fabric Printing Partner.`;
       if (adminRecheckCount >= 3) { showToast("Couldn't confirm your admin access — check your connection, then sign out and in again."); return; }
       adminRecheckCount++;
       const userId = currentUser?.id;
-      setTimeout(() => { if (currentUser && currentUser.id === userId) loadAdminProfile(); }, 2000 * adminRecheckCount);
+      setTimeout(() => { if (currentUser && currentUser.id === userId) loadAdminProfile().then(updateAccess); }, 2000 * adminRecheckCount);
     }
     function setAdminProfile(profile) {
       adminProfile = profile;
@@ -867,6 +878,7 @@ Your Fabric Printing Partner.`;
         return;
       }
       await loadAdminProfile();
+      await updateAccess();
     }
 
     async function signInSalesRep(email, password) {
@@ -881,9 +893,9 @@ Your Fabric Printing Partner.`;
     }
 
     // Empties the page and shows the sign-in screen (or a message, if someone is signed in).
-    function lockCrm(message, { retry = false } = {}) {
-      crmLocked = true; dataUserId = null;
-      state = sanitizeState({}); lastKnownRemoteUpdatedAt = null; lastSyncOk = true;
+    function lockCrm(message, { retry = false, code = false } = {}) {
+      crmLocked = true; dataKey = null;
+      state = sanitizeState({}); synced = emptySynced(); crmMembers = []; lastSyncOk = true;
       ownerRepFilter = 'all';
       document.querySelectorAll('.modal-backdrop.open').forEach(m => { if (m.id !== 'mfaModal') m.classList.remove('open'); });
       document.querySelectorAll('.slide-over.open').forEach(p => p.classList.remove('open'));
@@ -892,6 +904,7 @@ Your Fabric Printing Partner.`;
       document.getElementById('loginForm').style.display = signedIn || retry ? 'none' : '';
       document.getElementById('gateActions').style.display = signedIn || retry ? 'flex' : 'none';
       document.getElementById('gateRetryBtn').style.display = retry ? '' : 'none';
+      document.getElementById('gateCodeBtn').style.display = code ? '' : 'none';
       document.getElementById('gateSignOutBtn').style.display = signedIn ? '' : 'none';
       document.getElementById('loginModal').classList.add('open');
       render(); updateSyncBanner();
@@ -902,45 +915,241 @@ Your Fabric Printing Partner.`;
       document.getElementById('loginModal').classList.remove('open');
     }
 
-    // Loads the shared data for whoever is signed in, or locks the page. The database returns
-    // no row (not an error) to an account that isn't approved.
+    // Loads the data for whoever is signed in, or keeps the page locked. An admin's leads need the
+    // authenticator code first (the database insists on it too).
     async function updateAccess() {
       if (!supabaseClient) return;
       const userId = currentUser?.id || null;
-      if (userId && userId === dataUserId) return;
+      const key = userId && `${userId}:${adminProfile ? 'admin' : 'rep'}`;
+      if (key && key === dataKey) return;
       const seq = ++accessSeq;
-      if (!userId) {
-        localStorage.removeItem(STORAGE_KEY); // don't leave client details behind on a shared computer
-        lockCrm('Sign in to continue.');
-        return;
-      }
+      if (!userId) { lockCrm('Sign in to continue.'); return; }
+      if (roleUnknown) { lockCrm("Couldn't check your account. Trying again…", { retry: true }); return; }
+      if (signedInIsAdmin && !adminProfile) { lockCrm('Enter your authenticator code to open the CRM.', { code: true }); return; }
       lockCrm('Opening…');
-      let data = null;
-      let failed = false;
-      try {
-        const res = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
-        if (res.error) throw res.error;
-        data = res.data;
-      } catch (err) { failed = true; console.warn('Could not load the CRM data.', err); }
-      if (seq !== accessSeq || currentUser?.id !== userId) return;
-      if (failed && !localStorage.getItem(STORAGE_KEY)) { lockCrm("Couldn't load the CRM. Check your connection.", { retry: true }); return; }
-      if (!failed && !data?.value) {
-        localStorage.removeItem(STORAGE_KEY);
-        lockCrm("This account doesn't have access to the CRM. Ask the owner to add you.");
+      let loaded = null;
+      try { loaded = await loadRemote(); }
+      catch (err) {
+        console.warn('Could not load the CRM data.', err);
+        if (seq === accessSeq) lockCrm("Couldn't load the CRM. Check your connection.", { retry: true });
         return;
       }
-      // Offline: carry on with this browser's copy; the next save re-checks the live version first.
-      state = failed ? loadState() : sanitizeState(data.value);
-      lastKnownRemoteUpdatedAt = failed ? null : (data.updated_at || null);
-      lastSyncOk = !failed;
-      dataUserId = userId;
+      if (seq !== accessSeq || currentUser?.id !== userId) return;
+      if (!loaded) { lockCrm("This account doesn't have access to the CRM. Ask the owner to add you."); return; }
+      applyLoaded(loaded);
+      dataKey = key;
       unlockCrm();
-      // Only write back if the archive step changed something — an unconditional write on every
-      // load bumps updated_at and makes other tabs' real edits look like conflicts.
       const archived = archiveMonthIfNeeded();
       render(); updateSyncBanner();
-      if (archived && !failed) await persistToSupabase();
+      if (archived) await persistToSupabase();
     }
+
+    // ── LOADING AND SAVING ROWS ────────────────────────────────────────────────
+    // The page works on `state` in memory. `synced` remembers what the database last confirmed, so
+    // a save sends only what differs. Each lead row has a version: if someone else saved that lead
+    // since we loaded it, our save of that one lead is refused and their version is shown.
+    function emptySynced() { return { leads: new Map(), activity: new Set(), settings: {} }; }
+    let synced = emptySynced();
+    let lastLoadedAt = 0;
+
+    function rowToEntry(row) {
+      return sanitizeEntry(Object.assign({}, row.data, { id: row.id, assignedToId: row.assigned_to || null, deletedAt: row.deleted_at || undefined }));
+    }
+    function entryToRow(entry) {
+      const { assignedToId, deletedAt, ...data } = entry;
+      return { assigned_to: repUser() ? repUser().id : (assignedToId || null), data, deleted_at: deletedAt || null };
+    }
+    // Same content always gives the same text, whatever order the fields were set in.
+    function stable(value) {
+      return JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v));
+    }
+    function settingValue(key) {
+      if (key === 'shared') return { targets: state.targets, repRoles: state.repRoles, whatsappMessage: state.whatsappMessage };
+      return { history: state.history, adBroadcast: Object.fromEntries(Object.entries(state.broadcastSent).filter(([k]) => k.startsWith('ad:'))) };
+    }
+
+    async function fetchAllLeads() {
+      const rows = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabaseClient.from('crm_leads').select('id, assigned_to, data, deleted_at, broadcast_sent_at, version').order('id').range(from, from + 999);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < 1000) return rows;
+      }
+    }
+    // null = the database shows this account nothing, i.e. it isn't on the access list.
+    async function loadRemote() {
+      const [settings, leads, activity, members] = await Promise.all([
+        supabaseClient.from('crm_settings').select('key, value, version'),
+        fetchAllLeads(),
+        supabaseClient.from('crm_activity').select('id, text, created_at').order('created_at', { ascending: false }).limit(50),
+        adminProfile ? supabaseClient.rpc('crm_members') : { data: [], error: null },
+      ]);
+      if (settings.error) throw settings.error;
+      const setting = key => settings.data.find(r => r.key === key);
+      if (!setting('shared')) return null; // before the errors below: an admin who isn't on the list gets those too
+      if (activity.error || members.error) throw activity.error || members.error;
+      return { settings: settings.data, setting, leads, activity: activity.data, members: members.data || [] };
+    }
+    function applyLoaded({ settings, setting, leads, activity, members }) {
+      const admin = setting('admin')?.value || {};
+      state = sanitizeState(Object.assign({}, setting('shared').value, {
+        history: admin.history, broadcastSent: admin.adBroadcast,
+        activity: activity.map(a => ({ id: a.id, text: a.text, createdAt: a.created_at })).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      }));
+      synced = emptySynced();
+      leads.forEach(row => {
+        const entry = rowToEntry(row);
+        if (!entry) return;
+        (entry.deletedAt ? state.trash : state.entries).push(entry);
+        if (row.broadcast_sent_at) state.broadcastSent[row.id] = row.broadcast_sent_at;
+        synced.leads.set(row.id, { version: row.version, text: stable(entryToRow(entry)) });
+      });
+      state.entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      state.trash.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+      state.activity.forEach(a => synced.activity.add(a.id));
+      crmMembers = members;
+      if (repUser()) state.history = repHistory();
+      else settings.forEach(r => { synced.settings[r.key] = { version: r.version, value: structuredClone(settingValue(r.key)) }; });
+      lastSyncOk = true; lastLoadedAt = Date.now();
+    }
+    // Team month totals are admin-only, so a rep's Monthly Stats come from their own leads.
+    function repHistory() {
+      const months = new Set([getMonthKey(new Date())]);
+      state.entries.forEach(e => [e.createdAt, e.wonAt].filter(Boolean).forEach(d => months.add(getMonthKey(new Date(d)))));
+      return [...months].sort().slice(-6).map(monthKey => ({ monthKey, monthLabel: formatMonthLabel(monthKey), revenueTarget: 0, revenueActual: 0, leadTarget: 0, leadActual: 0, finalized: false }));
+    }
+
+    function pendingChanges() {
+      const leads = state.entries.concat(state.trash).map(entry => ({ id: entry.id, row: entryToRow(entry) }))
+        .filter(x => synced.leads.get(x.id)?.text !== stable(x.row));
+      const activity = state.activity.filter(a => !synced.activity.has(a.id)).reverse();
+      const settings = repUser() ? [] : Object.keys(synced.settings).filter(k => stable(settingValue(k)) !== stable(synced.settings[k].value));
+      return { leads, activity, settings, any: !!(leads.length || activity.length || settings.length) };
+    }
+    function hasUnsavedChanges() { return supabaseConfigured && !crmLocked && pendingChanges().any; }
+
+    // Puts the database's copy of one lead on screen (or removes it, if it's no longer ours to see).
+    async function takeServerLead(id) {
+      const { data: row, error } = await supabaseClient.from('crm_leads').select('id, assigned_to, data, deleted_at, broadcast_sent_at, version').eq('id', id).maybeSingle();
+      if (error) throw error;
+      const entry = row && rowToEntry(row);
+      const mine = state.entries.concat(state.trash).find(e => e.id === id);
+      state.entries = state.entries.filter(e => e.id !== id); state.trash = state.trash.filter(e => e.id !== id);
+      synced.leads.delete(id);
+      if (entry) {
+        (entry.deletedAt ? state.trash : state.entries).unshift(entry);
+        synced.leads.set(id, { version: row.version, text: stable(entryToRow(entry)) });
+      }
+      return entry?.company || mine?.company || 'A lead';
+    }
+    // Combines two people's settings changes: ours where we changed something, theirs elsewhere.
+    function mergeChanges(base, mine, theirs) {
+      const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+      if (!plain(mine) || !plain(theirs)) return stable(mine) !== stable(base) ? mine : theirs;
+      const out = {};
+      new Set([...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => {
+        const b = plain(base) ? base[k] : undefined;
+        const v = k in mine && k in theirs ? mergeChanges(b, mine[k], theirs[k]) : k in mine ? (stable(mine[k]) !== stable(b) ? mine[k] : undefined) : (stable(theirs[k]) !== stable(b) ? theirs[k] : undefined);
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    async function saveSetting(key, stillMine) {
+      for (let i = 0; i < 4; i++) {
+        const base = synced.settings[key];
+        const value = structuredClone(settingValue(key));
+        const { data, error } = await supabaseClient.from('crm_settings').update({ value }).eq('key', key).eq('version', base.version).select('version');
+        if (error) throw error;
+        if (!stillMine()) return;
+        if (data.length) { synced.settings[key] = { version: data[0].version, value }; return; }
+        const { data: latest, error: readError } = await supabaseClient.from('crm_settings').select('value, version').eq('key', key).maybeSingle();
+        if (readError) throw readError;
+        if (!stillMine()) return;
+        if (!latest) throw new Error('No access to settings (signed out?).');
+        const merged = mergeChanges(base.value, settingValue(key), latest.value);
+        const clean = sanitizeState(key === 'shared' ? merged : { history: merged.history, broadcastSent: merged.adBroadcast });
+        if (key === 'shared') { state.targets = clean.targets; state.repRoles = clean.repRoles; state.whatsappMessage = clean.whatsappMessage; }
+        else {
+          state.history = clean.history;
+          Object.keys(state.broadcastSent).filter(k => k.startsWith('ad:')).forEach(k => delete state.broadcastSent[k]);
+          Object.assign(state.broadcastSent, clean.broadcastSent);
+        }
+        synced.settings[key] = { version: latest.version, value: latest.value };
+      }
+      throw new Error('Settings kept changing while saving.');
+    }
+
+    // One save at a time, so quick edits don't conflict with each other.
+    let syncQueue = Promise.resolve();
+    let retryTimer = null;
+    function persistToSupabase() {
+      if (!supabaseConfigured || !supabaseClient || crmLocked) return Promise.resolve(false);
+      syncQueue = syncQueue.then(runSync);
+      return syncQueue;
+    }
+    async function runSync() {
+      if (crmLocked) return false;
+      // Signing out empties `state`; a save already on its way must stop there.
+      const savingFor = dataKey;
+      const stillMine = () => !crmLocked && dataKey === savingFor;
+      const replaced = [];
+      try {
+        const changes = pendingChanges();
+        for (const { id, row } of changes.leads) {
+          const base = synced.leads.get(id);
+          const text = stable(row);
+          const table = supabaseClient.from('crm_leads');
+          const { data, error } = base
+            ? await table.update(row).eq('id', id).eq('version', base.version).select('version')
+            : await table.insert(Object.assign({ id }, row)).select('version');
+          if (!stillMine()) return false;
+          if (error && error.code !== '23505') throw error; // 23505: an earlier try did arrive
+          if (!error && data.length) { synced.leads.set(id, { version: data[0].version, text }); continue; }
+          const name = await takeServerLead(id);
+          if (!stillMine()) return false;
+          if (synced.leads.get(id)?.text !== text) replaced.push(name);
+        }
+        for (const a of changes.activity) {
+          const { error } = await supabaseClient.from('crm_activity').insert({ id: a.id, assigned_to: repUser() ? repUser().id : null, text: a.text.slice(0, 500) });
+          if (!stillMine()) return false;
+          if (error && error.code !== '23505') throw error;
+          synced.activity.add(a.id);
+        }
+        for (const key of changes.settings) { await saveSetting(key, stillMine); if (!stillMine()) return false; }
+        lastSyncOk = true;
+      } catch (err) {
+        if (!stillMine()) return false;
+        console.warn('Unable to save to Supabase.', err);
+        lastSyncOk = false;
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => { if (hasUnsavedChanges()) persistToSupabase(); }, 20000);
+      }
+      if (replaced.length) { render(); showToast(`${replaced.join(', ')}: someone else changed this just now, so their version is shown. Please redo your edit.`); }
+      updateSyncBanner();
+      return lastSyncOk && !replaced.length;
+    }
+    // Picks up other people's changes. Never replaces anything that hasn't been saved yet.
+    function reloadFromServer() {
+      syncQueue = syncQueue.then(runSync).then(async () => {
+        if (crmLocked || hasUnsavedChanges()) return false;
+        const loadingFor = dataKey;
+        try {
+          const loaded = await loadRemote();
+          if (dataKey !== loadingFor || hasUnsavedChanges()) return false;
+          if (!loaded) { dataKey = null; updateAccess(); return false; }
+          applyLoaded(loaded); archiveMonthIfNeeded(); render(); updateSyncBanner();
+          return true;
+        } catch (err) { console.warn('Could not refresh.', err); return false; }
+      });
+      return syncQueue;
+    }
+    window.addEventListener('beforeunload', e => { if (hasUnsavedChanges()) e.preventDefault(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !supabaseConfigured || crmLocked || Date.now() - lastLoadedAt < 60000) return;
+      if (document.querySelector('.modal-backdrop.open, .slide-over.open')) return;
+      reloadFromServer();
+    });
 
     async function initStorage() {
       const configuredUrl = window.MARKETING_DASHBOARD_CONFIG?.supabaseUrl?.trim();
@@ -950,6 +1159,7 @@ Your Fabric Printing Partner.`;
         return;
       }
       supabaseConfigured = true;
+      localStorage.removeItem(STORAGE_KEY); // client details are no longer kept in the browser
       if (!window.supabase) { lockCrm("Couldn't load the sign-in service. Check your connection.", { retry: true }); return; }
       lockCrm('Checking your sign-in…');
       supabaseClient = window.supabase.createClient(configuredUrl, configuredKey, { auth: { persistSession: true } });
@@ -964,66 +1174,19 @@ Your Fabric Printing Partner.`;
       await updateAccess();
     }
 
-    // Re-attempts sync on every call (no permanent disabling on a transient error), and does a
-    // lightweight optimistic-concurrency check so a concurrent editor's write isn't silently clobbered.
-    async function persistToSupabase() {
-      if (!supabaseConfigured || !supabaseClient || crmLocked) return;
-      // Signing out empties `state`; a save already on its way must never write that emptiness.
-      const savingFor = dataUserId;
-      try {
-        // Always re-check the remote row before writing — even when lastKnownRemoteUpdatedAt
-        // is null (this tab never successfully loaded remote state this session, e.g. the
-        // initial load's fetch failed). Skipping this check in that case used to fall straight
-        // through to an unconditional upsert of a stale/incomplete local snapshot, silently
-        // wiping out every edit anyone else made in the meantime (the whole document is one row).
-        const { data: current, error: checkError } = await supabaseClient.from('dashboard_state').select('updated_at').eq('key', 'marketing-dashboard').maybeSingle();
-        if (checkError) throw checkError;
-        if (dataUserId !== savingFor) return;
-        if (!current) throw new Error('No access to the shared data (signed out?).');
-        if (current && current.updated_at && current.updated_at !== lastKnownRemoteUpdatedAt) {
-          const { data: latest, error: latestError } = await supabaseClient.from('dashboard_state').select('value, updated_at').eq('key', 'marketing-dashboard').maybeSingle();
-          if (latestError) throw latestError;
-          if (dataUserId !== savingFor) return;
-          if (latest?.value) {
-            state = sanitizeState(latest.value);
-            lastKnownRemoteUpdatedAt = latest.updated_at || null;
-            render();
-            showToast('Someone else updated the dashboard just now — reloaded their changes. Please redo your edit.');
-          }
-          lastSyncOk = true;
-          updateSyncBanner();
-          return;
-        }
-        const nowIso = new Date().toISOString();
-        const payload = { key: 'marketing-dashboard', value: state, updated_at: nowIso };
-        // A DB trigger (dashboard_state_set_updated_at) overwrites updated_at with the
-        // server's own clock on every write, so the client-computed nowIso above never
-        // matches what's actually stored — read back the real value the trigger wrote
-        // instead of trusting our own guess, or the very next save falsely looks conflicted.
-        const { data: written, error } = await supabaseClient.from('dashboard_state').upsert(payload, { onConflict: 'key' }).select('updated_at').single();
-        if (error) throw error;
-        if (dataUserId !== savingFor) return;
-        lastKnownRemoteUpdatedAt = written?.updated_at || nowIso;
-        lastSyncOk = true;
-      } catch (err) {
-        console.warn('Unable to sync to Supabase.', err);
-        lastSyncOk = false;
-      }
-      updateSyncBanner();
-    }
-
     async function saveState() {
-      if (crmLocked) return;
+      if (crmLocked) return false;
       archiveMonthIfNeeded();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (!supabaseConfigured) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       render();
-      if (supabaseConfigured) await persistToSupabase();
+      return supabaseConfigured ? persistToSupabase() : true;
     }
 
     // Each month gets a history row on its first save, snapshotting that month's targets.
     // Its actuals are only filled in (finalized) once the month is over — snapshotting them
     // at the start of the month, as this used to, always recorded 0 leads / GH₵0.
     function archiveMonthIfNeeded() {
+      if (repUser()) return false; // team figures belong to admins
       const monthKey = getMonthKey(new Date());
       let changed = false;
       state.history.forEach(item => {
@@ -1243,6 +1406,7 @@ Your Fabric Printing Partner.`;
     function getRepLabels() {
       const labels = new Map();
       state.entries.forEach(entry => { const key = repKeyFor(entry); if (key && !labels.has(key)) labels.set(key, entry.loggedBy || key); });
+      crmMembers.forEach(m => { if (labels.has(m.user_id) || !m.is_admin) labels.set(m.user_id, m.label); });
       return labels;
     }
     // Populated dynamically from whichever reps actually have entries, so it scales to
@@ -1264,6 +1428,7 @@ Your Fabric Printing Partner.`;
     function renderTeamPanel() {
       const teamBtn = document.getElementById('teamBtn');
       teamBtn.style.display = repUser() ? 'none' : '';
+      renderMoveLeads();
       const list = document.getElementById('teamList');
       const labels = getRepLabels();
       if (!labels.size) {
@@ -1288,6 +1453,28 @@ Your Fabric Printing Partner.`;
         });
       });
     }
+    function renderMoveLeads() {
+      document.getElementById('moveLeads').style.display = crmMembers.length ? '' : 'none';
+      const labels = getRepLabels();
+      const from = document.getElementById('moveFrom'); const to = document.getElementById('moveTo');
+      const keep = [from.value, to.value];
+      const counts = new Map();
+      state.entries.forEach(e => counts.set(e.assignedToId || '', (counts.get(e.assignedToId || '') || 0) + 1));
+      const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+      from.innerHTML = option('-', 'Choose…') + [...counts].map(([id, n]) => option(id, `${id ? labels.get(id) || 'Former user' : 'No rep'} (${n})`)).join('');
+      to.innerHTML = option('-', 'Choose…') + crmMembers.map(m => option(m.user_id, m.label)).join('');
+      [from, to].forEach((el, i) => { el.value = keep[i]; if (el.selectedIndex < 0) el.value = '-'; });
+    }
+    document.getElementById('moveLeadsBtn').addEventListener('click', async () => {
+      const from = document.getElementById('moveFrom'); const to = document.getElementById('moveTo');
+      if (from.value === '-' || to.value === '-' || from.value === to.value) { showToast('Choose two different people.'); return; }
+      if (!window.confirm(`Move all leads from ${from.selectedOptions[0].text} to ${to.selectedOptions[0].text}?`)) return;
+      if (hasUnsavedChanges() && !(await persistToSupabase())) { showToast("Your last change isn't saved yet. Try again in a moment."); return; }
+      const { data, error } = await supabaseClient.rpc('crm_move_leads', { p_from: from.value || null, p_to: to.value });
+      if (error) { showToast(`Nothing was moved: ${error.message}`); return; }
+      await reloadFromServer();
+      showToast(`${data} lead${data === 1 ? '' : 's'} moved.`);
+    });
     function renderAuthControl() {
       const container = document.getElementById('authControl');
       if (!supabaseConfigured) { container.innerHTML = ''; return; }
@@ -1337,6 +1524,11 @@ Your Fabric Printing Partner.`;
       document.getElementById('lastContactDate').value = entry?.lastContactDate || '';
       document.getElementById('nextFollowUpDate').value = entry?.nextFollowUpDate || '';
       const loggedByInput = document.getElementById('loggedBy');
+      const assignSelect = document.getElementById('assignedToId');
+      const choices = new Map(repUser() ? [[repUser().id, repUser().displayName]] : crmMembers.map(m => [m.user_id, m.label]));
+      if (entry?.assignedToId && !choices.has(entry.assignedToId)) choices.set(entry.assignedToId, entry.loggedBy || 'Former user');
+      assignSelect.innerHTML = '<option value="">No rep</option>' + [...choices].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('');
+      document.getElementById('assignedToRow').style.display = !repUser() && crmMembers.length ? '' : 'none';
       // A signed-in rep's name/id is stamped from their session, not typed — keeps
       // attribution honest without adding real access control (see auth NOTE above).
       if (repUser()) {
@@ -1364,6 +1556,9 @@ Your Fabric Printing Partner.`;
       modal.classList.add('open');
       document.getElementById('company').focus();
     }
+    document.getElementById('assignedToId').addEventListener('change', e => {
+      document.getElementById('loggedBy').value = e.target.value ? e.target.selectedOptions[0].text : '';
+    });
     function closeModal() {
       document.getElementById('entryModal').classList.remove('open');
       if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') lastFocusedBeforeModal.focus();
@@ -1416,7 +1611,7 @@ Your Fabric Printing Partner.`;
       state.entries = state.entries.filter(item => item.id !== id);
       state.trash.unshift({ ...entry, deletedAt: new Date().toISOString() });
       let trashMessage = 'Entry moved to trash. You can undo it from the Trash panel.';
-      if (state.trash.length > 20) {
+      if (!supabaseConfigured && state.trash.length > 20) {
         state.trash = state.trash.slice(0, 20);
         trashMessage = 'Entry moved to trash. Trash was full, so the oldest trashed entry was permanently removed.';
       }
@@ -1611,31 +1806,24 @@ Your Fabric Printing Partner.`;
       ].filter(Boolean).join(' ');
       document.getElementById('bcList').innerHTML = pending.concat(rows.filter(r => r.sent)).map(r => `<div class="fu-item"><div class="fu-item-head"><div><strong>${r.sent ? '✓ ' : ''}${escapeHtml(r.item.contactPerson)}</strong><div class="small">${escapeHtml(r.item.company || '')} · ${escapeHtml(r.item.phone)}</div></div><div class="table-actions">${r.sent ? `<button type="button" class="secondary" data-bc-undo="${r.number}">Undo</button>` : `<a href="${escapeHtml(buildWhatsAppLink(r.item))}"${IS_DESKTOP ? '' : ' target="_blank" rel="noopener"'} data-number="${r.number}">Open chat</a>`}</div></div></div>`).join('') || '<div class="small">No contacts with a usable phone number.</div>';
     }
-    // The shared document is one row, and a save that loses to someone else's edit is dropped and
-    // reloaded. A lost tick would mean messaging a client twice, so re-apply it and save again.
-    // Queued so quick clicks don't make this tab conflict with its own saves.
-    let broadcastSaveQueue = Promise.resolve();
-    function saveBroadcastChange(apply, isSaved) {
-      apply(); renderBroadcast();
-      broadcastSaveQueue = broadcastSaveQueue.then(async () => {
-        for (let i = 0; i < 4; i++) {
-          if (!isSaved()) apply();
-          await saveState();
-          if (isSaved()) return true;
-        }
-        showToast("Couldn't save that. Refresh the page and check before carrying on.");
-        return false;
-      }).catch(err => { console.warn('Broadcast save failed.', err); return false; });
-      return broadcastSaveQueue;
-    }
+    // The database ticks every lead with this number, including another rep's copy we can't see.
+    let broadcastQueue = Promise.resolve();
     function markBroadcast(number, sent) {
       const row = getBroadcastContacts().find(r => r.number === number);
       if (!row) return;
       const at = new Date().toISOString();
-      saveBroadcastChange(() => {
-        state.broadcastSent = Object.assign({}, state.broadcastSent);
-        row.keys.forEach(k => { if (sent) state.broadcastSent[k] = at; else delete state.broadcastSent[k]; });
-      }, () => row.keys.every(k => !!state.broadcastSent?.[k] === sent));
+      const apply = on => { row.keys.forEach(k => { if (on) state.broadcastSent[k] = at; else delete state.broadcastSent[k]; }); renderBroadcast(); };
+      apply(sent);
+      const leadKey = row.keys.find(k => !k.startsWith('ad:'));
+      broadcastQueue = broadcastQueue.then(async () => {
+        if (!supabaseConfigured) { await saveState(); return; }
+        for (let i = 0; leadKey && i < 3; i++) {
+          const { error } = await supabaseClient.rpc('crm_mark_broadcast', { p_lead: leadKey, p_sent: sent });
+          if (!error) break;
+          if (i === 2) { apply(!sent); showToast("Couldn't save that tick. Check your connection before carrying on."); return; }
+        }
+        if (row.keys.length > (leadKey ? 1 : 0)) await saveState(); // ad-lead ticks live in the admin settings
+      }).catch(err => console.warn('Broadcast tick failed.', err));
     }
     async function openBroadcast() {
       document.getElementById('bcMessage').value = state.whatsappMessage || DEFAULT_WHATSAPP_MESSAGE;
@@ -1662,13 +1850,19 @@ Your Fabric Printing Partner.`;
     document.getElementById('bcSaveMessage').addEventListener('click', async () => {
       const message = document.getElementById('bcMessage').value.trim();
       if (!message) { showToast('Type a message first.'); return; }
-      const ok = await saveBroadcastChange(() => { state.whatsappMessage = message; }, () => state.whatsappMessage === message);
+      state.whatsappMessage = message;
+      const ok = await saveState();
       renderCampaignsPage();
-      if (ok) showToast('Message saved for every WhatsApp button.');
+      showToast(ok ? 'Message saved for every WhatsApp button.' : "The message isn't saved for the team yet. It will retry; keep this page open.");
     });
-    document.getElementById('bcReset').addEventListener('click', () => {
+    document.getElementById('bcReset').addEventListener('click', async () => {
       if (!window.confirm('Start a new round? This clears every tick, so all contacts can be messaged again.')) return;
-      saveBroadcastChange(() => { state.broadcastSent = {}; }, () => !Object.keys(state.broadcastSent || {}).length);
+      if (supabaseConfigured) {
+        const { error } = await supabaseClient.rpc('crm_reset_broadcast');
+        if (error) { showToast("Couldn't start a new round. Try again."); return; }
+      }
+      state.broadcastSent = {};
+      await saveState();
     });
 
     // ── CAMPAIGNS (admin only: Meta ad campaigns, ad leads, follow-ups) ─────
@@ -2151,7 +2345,8 @@ Your Fabric Printing Partner.`;
     document.getElementById('entryForm').addEventListener('submit', addOrUpdateEntry);
     document.getElementById('deleteEntryBtn').addEventListener('click', () => { const id = document.getElementById('entryId').value; if (id) removeEntry(id); closeModal(); });
     document.getElementById('gateSignOutBtn').addEventListener('click', signOutSalesRep);
-    document.getElementById('gateRetryBtn').addEventListener('click', () => { if (supabaseClient && currentUser) updateAccess(); else window.location.reload(); });
+    document.getElementById('gateRetryBtn').addEventListener('click', () => { if (supabaseClient && currentUser) loadAdminProfile().then(updateAccess); else window.location.reload(); });
+    document.getElementById('gateCodeBtn').addEventListener('click', openMfaModal);
     document.getElementById('loginForm').addEventListener('submit', async e => {
       e.preventDefault();
       const email = document.getElementById('loginEmail').value.trim();
@@ -2162,7 +2357,10 @@ Your Fabric Printing Partner.`;
     document.getElementById('mfaModal').addEventListener('keydown', e => { if (e.key === 'Escape') closeMfaModal(); });
     document.getElementById('mfaForm').addEventListener('submit', e => { e.preventDefault(); verifyAdminMfa(document.getElementById('mfaCode').value.trim()); });
     document.getElementById('repFilter').addEventListener('change', e => { ownerRepFilter = e.target.value; render(); });
-    document.getElementById('refreshBtn').addEventListener('click', () => { archiveMonthIfNeeded(); render(); showToast('Dashboard refreshed.'); });
+    document.getElementById('refreshBtn').addEventListener('click', async () => {
+      if (supabaseConfigured && !(await reloadFromServer())) { showToast("Couldn't refresh. Check your connection."); return; }
+      archiveMonthIfNeeded(); render(); showToast('Dashboard refreshed.');
+    });
     document.getElementById('searchInput').addEventListener('input', e => { filterText = e.target.value; renderTable(); });
     document.getElementById('statusFilter').addEventListener('change', e => { filterStatus = e.target.value; renderTable(); });
     document.getElementById('sortField').addEventListener('change', e => { sortField = e.target.value; renderTable(); });

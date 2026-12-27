@@ -207,7 +207,7 @@ module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
     const page = await openCampaigns(ctx, base);
     const local = await page.evaluate(() => JSON.stringify(Object.assign({}, localStorage)));
     assert(!/Back to School Ads|Open School/.test(local), 'ad data stored in localStorage');
-    const stateWrites = (await calls(page, 'dashboard_state')).filter(c => c.op !== 'select');
+    const stateWrites = (await db(page)).calls.filter(c => /^(crm_|rpc:|dashboard_state)/.test(c.table) && c.op !== 'select');
     assert(!/Back to School Ads|Open School/.test(JSON.stringify(stateWrites)), 'ad data written to dashboard_state');
     await page.click('#signOutBtn');
     await page.waitForTimeout(400);

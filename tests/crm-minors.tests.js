@@ -36,8 +36,7 @@ module.exports = ({ test, assert, openApp, db, calls, CRM_PATH }) => {
     await page.fill('#fuOutcome', 'Spoke to the bursar');
     await page.click('#followUpForm button[type=submit]');
     await page.waitForTimeout(500);
-    const row = (await db(page)).tables.dashboard_state.find(r => r.key === 'marketing-dashboard');
-    const fu = row.value.entries.find(e => e.id === 'e1').followUps[0];
+    const fu = (await db(page)).tables.crm_leads.find(l => l.id === 'e1').data.followUps[0];
     assert(fu.loggedBy === 'Owner Admin' && fu.loggedById === 'u-admin', 'follow-up author mismatch: ' + JSON.stringify([fu.loggedBy, fu.loggedById]));
   });
 

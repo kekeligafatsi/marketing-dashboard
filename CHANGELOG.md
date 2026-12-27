@@ -7,6 +7,9 @@ This project has a single file (`index.html`) and a small git history: one commi
 ## [Unreleased]
 
 ### Added
+- **Each rep's leads are separated in the database** (2026-12-27): one row per lead (`crm_leads`), plus `crm_activity` and `crm_settings`. A rep's session only ever receives their own leads, Trash and activity. Admins need their authenticator code to open the CRM, can assign a lead to someone, and can move all of a person's leads (Team & Roles). Needs `sql/separate-rep-leads.sql`; undo with `sql/undo-separate-rep-leads.sql`.
+- Saves send only what changed, so edits to different leads no longer collide. Failed saves retry, and closing the page with unsaved changes warns. Refresh View now loads other people's changes.
+- Leads are no longer kept in the browser, so opening the CRM needs an internet connection. Trash is no longer capped at 20.
 - **Sign-in required** (2026-12-27): the CRM shows, loads and saves nothing until an approved account signs in; the browser copy is cleared on sign-out. The database rule is in `sql/lock-crm-behind-sign-in.sql` (owner runs it after this version is live). Replaces the old no-login owner view: the owner signs in with their Manager admin account.
 - **WhatsApp Broadcast window** (2026-12-27): edit the message used on every WhatsApp button (now a festive / New Year greeting), and work through all contacts one chat at a time with shared tick-offs, one row per phone number.
 - **One-click WhatsApp Desktop** (2026-12-27): WhatsApp buttons open the desktop app directly instead of a `wa.me` browser page, and now also appear on due follow-ups, in the follow-up window (sets "How" to WhatsApp) and on due ad leads. Local numbers (`024…`) are converted to `233…`; before, those links did not reach the contact.

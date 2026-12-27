@@ -52,7 +52,8 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
   };
   // Records the link the browser would follow (read after handlers ran) instead of opening an app.
   const trapLinks = page => page.evaluate(() => { window.__opened = []; window.addEventListener('click', e => { const a = e.target.closest('a[href^="whatsapp:"]'); if (a && !e.defaultPrevented) { window.__opened.push(a.href); e.preventDefault(); } }); });
-  const saved = page => page.evaluate(() => window.__fakeDb.tables.dashboard_state.find(r => r.key === 'marketing-dashboard').value);
+  const saved = page => page.evaluate(() => { const t = window.__fakeDb.tables; const s = k => t.crm_settings.find(r => r.key === k).value;
+    return { entries: t.crm_leads.map(l => l.data), whatsappMessage: s('shared').whatsappMessage, settings: t.crm_settings, broadcastSent: Object.assign({}, s('admin').adBroadcast, Object.fromEntries(t.crm_leads.filter(l => l.broadcast_sent_at).map(l => [l.id, l.broadcast_sent_at]))) }; });
 
   test('crm_broadcast_next_ticks_and_undo', async ({ ctx, base }) => {
     const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: bcSeed() }, SIGNED_IN));
@@ -75,7 +76,7 @@ module.exports = ({ test, assert, openApp, CRM_PATH }) => {
     const page = await openApp(ctx, base, CRM_PATH, Object.assign({ tables: bcSeed() }, SIGNED_IN));
     await page.waitForTimeout(400); await trapLinks(page);
     await page.click('#broadcastBtn');
-    await page.evaluate(() => { const r = window.__fakeDb.tables.dashboard_state.find(x => x.key === 'marketing-dashboard'); r.value = JSON.parse(JSON.stringify(r.value)); r.value.entries[0].notes = 'edited elsewhere'; r.updated_at = '2030-01-01T00:00:00Z'; });
+    await page.evaluate(() => { const r = window.__fakeDb.tables.crm_leads.find(x => x.id === 'e1'); r.data.notes = 'edited elsewhere'; r.version++; });
     await page.click('#bcNext'); await page.waitForTimeout(600);
     const v = await saved(page);
     assert(v.broadcastSent.e1 && v.entries[0].notes === 'edited elsewhere', 'tick or other edit lost: ' + JSON.stringify([v.broadcastSent, v.entries[0].notes]));

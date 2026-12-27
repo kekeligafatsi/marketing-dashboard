@@ -57,7 +57,7 @@ There's no signup/invite screen — a sales rep account is created manually by t
 2. Set the user's **metadata** to `{ "full_name": "Their Name", "role": "sales_manager" }` or `{ "full_name": "Their Name", "role": "sales_officer" }` — the `role` value must be exactly `sales_manager` or `sales_officer` (any other value, or leaving it out, means the app treats them as having no target). This is also what decides which of the two target cards their progress counts toward.
 3. Give the rep the email/password to sign in with via the "Sales Rep Sign In" button in the dashboard's top-right.
 
-This scales to any number of future hires — just repeat the steps above per person, no app changes needed. Per-rep filtering is client-side only: any approved account can technically read every lead.
+This scales to any number of future hires — just repeat the steps above per person, no app changes needed. Reps are separated by database rules (`sql/separate-rep-leads.sql`): their session only receives their own leads, Trash and activity.
 
 ### Role-based revenue and lead targets
 
@@ -75,6 +75,10 @@ This project does not have an `API.md` (no backend routes are exposed — Supaba
 - **Optional shared store**: if `window.MARKETING_DASHBOARD_CONFIG` has a Supabase URL and anon key, the same state JSON is also read from and written to a single row (`key = 'marketing-dashboard'`) in the `dashboard_state` table on load and after every change, so multiple people editing the page see a shared, converging state.
 - Meta ad campaign data is the exception: it is read and written only to the admin-only `ad_campaigns` / `ad_leads` tables (see "Meta ad Campaigns" above), plus a read of `orders` for revenue.
 - All data loaded from either source is passed through a sanitizer (`sanitizeState`/`sanitizeEntry`) before use, so malformed or unexpected JSON (from a corrupted local copy, or a write via the public anon key) can't crash the page.
+
+## Database tables
+
+`crm_leads` (one row per lead), `crm_activity`, `crm_settings` (`shared` and `admin` rows) and `crm_access` (approved logins). The old single document `dashboard_state` is a read-only fallback; descriptions of it elsewhere in these docs are historical. Access rules are tested by `tests/sql-rules.test.js` on an in-memory Postgres.
 
 ## Tests
 

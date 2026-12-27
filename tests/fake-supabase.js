@@ -12,16 +12,28 @@
   try { db = JSON.parse(sessionStorage.getItem(KEY)) || null; } catch (e) { db = null; }
   if (!db) db = Object.assign(blank(), window.__fakeSeed || {});
   db.tables = Object.assign(blank().tables, db.tables || {});
+  // Tests may seed leads as the old single document; split it into rows like the migration does.
+  const doc = !db.tables.crm_settings && (db.tables.dashboard_state.find(r => r.key === 'marketing-dashboard') || {}).value;
+  if (doc) {
+    const row = (e, trashed) => { const { assignedToId, deletedAt, ...data } = e; return { id: e.id, assigned_to: assignedToId || null, data, deleted_at: trashed ? deletedAt : null, broadcast_sent_at: null, version: 1 }; };
+    db.tables.crm_leads = (doc.entries || []).map(e => row(e)).concat((doc.trash || []).map(e => row(e, true)));
+    db.tables.crm_activity = (doc.activity || []).map(a => ({ id: a.id, assigned_to: null, text: a.text, created_at: a.createdAt }));
+    db.tables.crm_settings = [{ key: 'shared', value: { targets: doc.targets, repRoles: doc.repRoles, whatsappMessage: doc.whatsappMessage }, version: 1 }, { key: 'admin', value: { history: doc.history || [], adBroadcast: {} }, version: 1 }];
+  }
+  const me = () => (db.session && !(db.unapproved || []).includes(db.session.user.id) ? db.session.user.id : null);
+  const isAdmin = () => !!me() && db.aal === 'aal2' && db.tables.users.some(u => u.id === me() && u.role === 'admin');
+  const canSee = (table, r) => (table === 'crm_settings' ? isAdmin() || (!!me() && r.key === 'shared') : isAdmin() || (!!me() && r.assigned_to === me()));
   window.__fakeDb = db;
   const persist = () => { try { sessionStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   persist();
 
   const clone = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-  const keyOf = (table, row) => (table === 'dashboard_state' ? row.key : row.id);
+  const keyOf = (table, row) => (table === 'dashboard_state' || table === 'crm_settings' ? row.key : row.id);
 
   function builder(table) {
     const q = { op: 'select', filters: [], payload: null, single: null, range: null, opts: {} };
-    const matches = row => q.filters.every(f => f(row));
+    const crm = table.startsWith('crm_');
+    const matches = row => (!crm || canSee(table, row)) && q.filters.every(f => f(row));
     const run = () => {
       const rows = db.tables[table] || (db.tables[table] = []);
       db.calls.push({ table, op: q.op });
@@ -39,6 +51,11 @@
         if (q.range) data = data.slice(q.range[0], q.range[1] + 1);
       } else if (q.op === 'upsert' || q.op === 'insert') {
         const list = Array.isArray(q.payload) ? q.payload : [q.payload];
+        if (crm) {
+          if (list.some(r => !canSee(table, r))) return { data: null, error: { code: '42501', message: 'fake RLS reject' } };
+          if (list.some(r => rows.some(x => keyOf(table, x) === keyOf(table, r)))) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          list.forEach(r => { r.version = 1; });
+        }
         list.forEach(r => {
           const i = rows.findIndex(x => keyOf(table, x) === keyOf(table, r));
           if (i >= 0 && q.op === 'upsert') rows[i] = Object.assign({}, rows[i], clone(r));
@@ -46,7 +63,9 @@
         });
         data = clone(list);
       } else if (q.op === 'update') {
-        data = rows.filter(matches).map(r => Object.assign(r, clone(q.payload)));
+        const hit = rows.filter(matches);
+        if (crm && hit.some(r => !canSee(table, Object.assign({}, r, q.payload)) || (table === 'crm_settings' && !isAdmin()))) return { data: null, error: { code: '42501', message: 'fake RLS reject' } };
+        data = hit.map(r => Object.assign(r, clone(q.payload), crm ? { version: r.version + 1 } : {}));
       } else if (q.op === 'delete') {
         data = rows.filter(matches);
         db.tables[table] = rows.filter(r => !matches(r));
@@ -122,10 +141,28 @@
 
   // Tests can fire auth events (e.g. TOKEN_REFRESHED, SIGNED_IN on tab focus) for the current session.
   window.__fakeEmit = (ev) => emit(ev);
+  const rpcs = {
+    crm_members: () => (db.members || db.tables.users.map(u => ({ user_id: u.id, label: u.name || u.email, is_admin: u.role === 'admin' }))),
+    crm_reset_broadcast: () => { db.tables.crm_leads.forEach(l => { l.broadcast_sent_at = null; }); },
+    crm_move_leads: ({ p_from, p_to }) => { const hit = db.tables.crm_leads.filter(l => (l.assigned_to || null) === p_from); hit.forEach(l => { l.assigned_to = p_to; l.data.loggedBy = rpcs.crm_members().find(m => m.user_id === p_to).label; l.version++; }); return hit.length; },
+    crm_mark_broadcast: ({ p_lead, p_sent }) => {
+      const lead = db.tables.crm_leads.find(l => l.id === p_lead && canSee('crm_leads', l)); if (!lead) throw new Error('no access');
+      const k = window.whatsAppNumber(lead.data.phone);
+      db.tables.crm_leads.forEach(l => { if (l.id === p_lead || (k && window.whatsAppNumber(l.data.phone) === k)) l.broadcast_sent_at = p_sent ? new Date().toISOString() : null; });
+    },
+    is_crm_admin: () => isAdmin(),
+  };
+  async function rpc(name, args) {
+    db.calls.push({ table: 'rpc:' + name, op: 'rpc', payload: clone(args) });
+    if (!rpcs[name] || (!db.tables.crm_leads && name.includes('crm'))) return { data: null, error: name.includes('crm') ? { code: 'PGRST202', message: 'function not found' } : null };
+    if (/members|reset|move/.test(name) && !isAdmin()) return { data: null, error: { message: 'Admins only.' } };
+    if (db.failNext === name) { db.failNext = null; persist(); return { data: null, error: { message: 'fake failure' } }; }
+    try { const data = rpcs[name](args || {}); persist(); return { data: clone(data) ?? null, error: null }; } catch (e) { return { data: null, error: { message: e.message } }; }
+  }
   const channel = () => { const c = { on: () => c, subscribe: () => c, unsubscribe: () => {} }; return c; };
   window.supabase = {
     createClient() {
-      return { from: builder, auth, rpc: async () => ({ data: null, error: null }), channel, removeChannel() {}, storage: { from: () => ({}) } };
+      return { from: builder, auth, rpc, channel, removeChannel() {}, storage: { from: () => ({}) } };
     },
   };
 })();
